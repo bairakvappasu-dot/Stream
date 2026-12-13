@@ -676,11 +676,11 @@ interface LoadResponse {
 }
 
 fun LoadResponse?.isEpisodeBased(): Boolean {
-    return this is EpisodeResponse || this?.type.isEpisodeBased()
+        return this is EpisodeResponse || this?.type?.isEpisodeBased() == true
 }
 
 fun LoadResponse?.isAnimeBased(): Boolean {
-    return this is AnimeLoadResponse || this?.type.isAnimeOp()
+        return this is AnimeLoadResponse || this?.type?.isAnimeOp() == true
 }
 
 interface EpisodeResponse {
