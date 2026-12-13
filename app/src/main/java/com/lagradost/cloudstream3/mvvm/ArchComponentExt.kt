@@ -2,7 +2,8 @@ package com.lagradost.cloudstream3.mvvm
 
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.ErrorLoadingException
-import com.lagradost.cloudstream3.utils.Coroutines.ioWork
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -63,7 +64,7 @@ inline fun <T> safe(apiCall: () -> T): T? {
 
 suspend fun <T> safeApiCall(apiCall: suspend () -> T): Resource<T> {
     return try {
-        Resource.Success(ioWork { apiCall.invoke() })
+                Resource.Success(withContext(Dispatchers.IO) { apiCall.invoke() })
     } catch (e: CancellationException) {
         throw e
     } catch (e: ErrorLoadingException) {
@@ -76,7 +77,7 @@ suspend fun <T> safeApiCall(apiCall: suspend () -> T): Resource<T> {
 
 suspend fun <T> safeAsync(apiCall: suspend () -> T): T? {
     return try {
-        ioWork { apiCall.invoke() }
+                withContext(Dispatchers.IO) { apiCall.invoke() }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
