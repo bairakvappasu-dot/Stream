@@ -1,0 +1,6 @@
+{
+  "name": "SPIDY STREAM",
+  "description": "Tamil-first entertainment hub, multi-source streaming aggregator, offline music player, and mobile video/audio studio PWA.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

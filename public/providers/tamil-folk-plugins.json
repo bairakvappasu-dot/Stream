@@ -1,0 +1,28 @@
+{
+  "id": "prov-tamil-folk-stage",
+  "name": "Tamil Archive Cinema",
+  "version": "1.1.0",
+  "baseUrl": "https://archive.org/details/feature_films",
+  "language": "Tamil",
+  "sfw": true,
+  "enabled": true,
+  "reliability": 95,
+  "resolverType": "archive-ia",
+  "searchTemplate": "/api/catalog/search?q={query}",
+  "fetchTemplate": "/api/catalog/resolve?title={id}",
+  "description": "Public-domain classic cinema and Tamil archive streams.",
+  "catalog": [
+    {
+      "mediaId": "mov-001",
+      "titleTa": "காவேரி இரவு",
+      "titleEn": "Kaveri Iravu",
+      "year": 2024,
+      "kind": "movie",
+      "language": "Tamil",
+      "quality": "1080p",
+      "url": "archive://search/tamil%20cinema",
+      "streamType": "mp4",
+      "label": "Archive.org Tamil MP4"
+    }
+  ]
+}

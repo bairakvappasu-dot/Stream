@@ -1,0 +1,34 @@
+{
+  "name": "SPIDY STREAM",
+  "description": "Tamil Movies & Music Streamer",
+  "version": "1.0.0",
+  "languages": ["ta"],
+  "icon": "https://raw.githubusercontent.com/joel-will/cloudstream/master/images/icon.png",
+  "plugins": [
+    {
+      "id": "spidy_stream_main",
+      "name": "SPIDY STREAM Main Plugin",
+      "type": "android",
+      "path": "com.spidy.stream.MainActivity",
+      "enabled": true
+    }
+  ],
+  "sources": [
+    {
+      "name": "AniKoto",
+      "type": "meta",
+      "id": "anikoto_meta",
+      "url": "https://api.anikoto.com/v1/meta",
+      "categories": ["anime", "movies"],
+      "sfw": true,
+      "settings": [
+        {
+          "key": "quality",
+          "name": "Default Quality",
+          "default": "720p",
+          "options": ["720p", "1080p", "4k"]
+        }
+      ]
+    }
+  ]
+}

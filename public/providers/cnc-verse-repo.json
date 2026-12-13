@@ -1,0 +1,9 @@
+{
+  "name": "CNC Repo (All Language)",
+  "iconUrl": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/builds/cnc.png",
+  "description": "All Language Contents (Web-Compatible Edition)",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "/providers/cnc-verse-plugins.json"
+  ]
+}

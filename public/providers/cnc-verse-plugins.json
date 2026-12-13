@@ -1,0 +1,1079 @@
+[
+  {
+    "name": "AniKoto",
+    "internalName": "AniKoto",
+    "version": 12,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "en",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Anime",
+      "AnimeMovie",
+      "OVA"
+    ],
+    "iconUrl": "https://anikototv.to/AnikotoTheme/assets/images/favicon.png",
+    "description": "AniKoto — CNC Verse Web Extension",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=AniKoto&language=en&categories=Anime%2CAnimeMovie%2COVA",
+    "baseUrl": "/api/catalog/extension?name=AniKoto&language=en&categories=Anime%2CAnimeMovie%2COVA"
+  },
+  {
+    "name": "AnimeSuge",
+    "internalName": "AnimeSuge",
+    "version": 12,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "en",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Anime",
+      "AnimeMovie",
+      "OVA"
+    ],
+    "iconUrl": "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://animesuge.cz&size=64",
+    "description": "AnimeSuge — CNC Verse Web Extension",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=AnimeSuge&language=en&categories=Anime%2CAnimeMovie%2COVA",
+    "baseUrl": "/api/catalog/extension?name=AnimeSuge&language=en&categories=Anime%2CAnimeMovie%2COVA"
+  },
+  {
+    "name": "BilibiliProvider",
+    "internalName": "BilibiliProvider",
+    "version": 38,
+    "apiVersion": 1,
+    "status": 3,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Anime",
+      "Movies",
+      "TvSeries",
+      "Documentary"
+    ],
+    "iconUrl": "https://play-lh.googleusercontent.com/G9s84Cm1TDnKDX2P8nipS_s60cuCnYtjBRRLespF8nivjXmbV9tF1fY37clZhXMLaA",
+    "description": "Bilibili TV - International streaming platform for anime, movies, and variety shows (bilibili.tv)",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=BilibiliProvider&language=ta&categories=Anime%2CMovies%2CTvSeries%2CDocumentary",
+    "baseUrl": "/api/catalog/extension?name=BilibiliProvider&language=ta&categories=Anime%2CMovies%2CTvSeries%2CDocumentary"
+  },
+  {
+    "name": "CastleTvProvider",
+    "internalName": "CastleTvProvider",
+    "version": 48,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/CastleTvProvider/icon.png",
+    "description": "Castle TV Movies and Series Provider (Play in VLC or MPV for multi-audio support)",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=CastleTvProvider&language=ta&categories=Movie%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=CastleTvProvider&language=ta&categories=Movie%2CTvSeries"
+  },
+  {
+    "name": "CineDozeProvider",
+    "internalName": "CineDozeProvider",
+    "version": 2,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "bn",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://cinedoze.tv/wp-content/uploads/2024/05/CineDoze.Com-Logo.png",
+    "description": "Bangla, Hindi dubbed, dual audio movies and web series from CineDoze",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=CineDozeProvider&language=bn&categories=Movie%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=CineDozeProvider&language=bn&categories=Movie%2CTvSeries"
+  },
+  {
+    "name": "CineTvProvider",
+    "internalName": "CineTvProvider",
+    "version": 37,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://modapk.world/wp-content/uploads/2025/11/Et-90x90.png",
+    "description": "Clone of Cinema, Memesapp , FilmTV etc",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=CineTvProvider&language=ta&categories=Movie%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=CineTvProvider&language=ta&categories=Movie%2CTvSeries"
+  },
+  {
+    "name": "CineVoodProvider",
+    "internalName": "CineVoodProvider",
+    "version": 9,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "hi",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://cinevood.garden/cinevood-logo.webp",
+    "description": "Bollywood, Hollywood, Hindi dubbed and South movies & series from CineVood",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=CineVoodProvider&language=hi&categories=Movie%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=CineVoodProvider&language=hi&categories=Movie%2CTvSeries"
+  },
+  {
+    "name": "ClownIPTVProvider",
+    "internalName": "ClownIPTVProvider",
+    "version": 2,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "en",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/ClownIPTVProvider/icon.png",
+    "description": "Clown IPTV - 28k+ live TV channels from around the world (HLS)",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=ClownIPTVProvider&language=en&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=ClownIPTVProvider&language=en&categories=Live"
+  },
+  {
+    "name": "CNC Verse",
+    "internalName": "CNC Verse",
+    "version": 117,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/CNC%20Verse/icon.png",
+    "description": "Netflix, PrimeVideo, Disney+ Hotstar Contents in Multiple Languages",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=CNC%20Verse&language=ta&categories=Movie%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=CNC%20Verse&language=ta&categories=Movie%2CTvSeries"
+  },
+  {
+    "name": "CNC Verse Mobile",
+    "internalName": "CNC Verse Mobile",
+    "version": 15,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/CNC%20Verse%20Mobile/logo.jpeg",
+    "description": "NetMirror Mobile API",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=CNC%20Verse%20Mobile&language=ta&categories=Movie%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=CNC%20Verse%20Mobile&language=ta&categories=Movie%2CTvSeries"
+  },
+  {
+    "name": "CricifyProvider",
+    "internalName": "CricifyProvider",
+    "version": 78,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://cricfy.pro/wp-content/uploads/2024/11/cropped-cricfytv-2.png",
+    "description": "Watch Live sports and TV channels",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=CricifyProvider&language=ta&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=CricifyProvider&language=ta&categories=Live"
+  },
+  {
+    "name": "DaddyLiveProvider",
+    "internalName": "DaddyLiveProvider",
+    "version": 8,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "en",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://thedaddy.pk/assets/logos/favicon-32x32.png",
+    "description": "Live sports schedule and 900+ 24/7 channels from DaddyLive (thedaddy.pk)",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=DaddyLiveProvider&language=en&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=DaddyLiveProvider&language=en&categories=Live"
+  },
+  {
+    "name": "DesiSerialsProvider",
+    "internalName": "DesiSerialsProvider",
+    "version": 35,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "hi",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "TvSeries"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=desi-serials.to&sz=%size%",
+    "description": "Desi Serials Tv Shows Provider",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=DesiSerialsProvider&language=hi&categories=TvSeries",
+    "baseUrl": "/api/catalog/extension?name=DesiSerialsProvider&language=hi&categories=TvSeries"
+  },
+  {
+    "name": "DoFlixProvider",
+    "internalName": "DoFlixProvider",
+    "version": 39,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "TvSeries",
+      "Movie"
+    ],
+    "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/DoFlixProvider/icon.png",
+    "description": "DoFlix Provider for Movies and TV Series",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=DoFlixProvider&language=ta&categories=TvSeries%2CMovie",
+    "baseUrl": "/api/catalog/extension?name=DoFlixProvider&language=ta&categories=TvSeries%2CMovie"
+  },
+  {
+    "name": "EasyPlayProvider",
+    "internalName": "EasyPlayProvider",
+    "version": 12,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "en",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/EasyPlayProvider/icon.png",
+    "description": "EasyPlay IPTV Live TV channels (auto-leased Xtream playlist, no login)",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=EasyPlayProvider&language=en&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=EasyPlayProvider&language=en&categories=Live"
+  },
+  {
+    "name": "EinthusanProvider",
+    "internalName": "EinthusanProvider",
+    "version": 39,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie"
+    ],
+    "iconUrl": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/heads/master/Logos/EinthusanProvider/icon.png",
+    "description": "Indian Multi-language HD Provider",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=EinthusanProvider&language=ta&categories=Movie",
+    "baseUrl": "/api/catalog/extension?name=EinthusanProvider&language=ta&categories=Movie"
+  },
+  {
+    "name": "GoldenAudiobook",
+    "internalName": "GoldenAudiobook",
+    "version": 36,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "en",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Others"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=goldenaudiobook.com/&sz=%size%",
+    "description": "Audiobooks - Use Picture in Picture or VLC as external player",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=GoldenAudiobook&language=en&categories=Others",
+    "baseUrl": "/api/catalog/extension?name=GoldenAudiobook&language=en&categories=Others"
+  },
+  {
+    "name": "HDOProvider",
+    "internalName": "HDOProvider",
+    "version": 37,
+    "apiVersion": 1,
+    "status": 0,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movies",
+      "TvSeries"
+    ],
+    "iconUrl": "https://images.dwncdn.net/images/t_app-icon-l/p/b0c9663c-0d61-4941-b12f-91c58c06189f/1137087733/hdo-box-logo",
+    "description": "HDO provider",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=HDOProvider&language=ta&categories=Movies%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=HDOProvider&language=ta&categories=Movies%2CTvSeries"
+  },
+  {
+    "name": "HDrezkaProvider",
+    "internalName": "HDrezkaProvider",
+    "version": 39,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ru",
+    "authors": [
+      "Hexated, NivinCNC"
+    ],
+    "tvTypes": [
+      "AsianDrama",
+      "Anime",
+      "TvSeries",
+      "Movie"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=rezka.ag&sz=%size%",
+    "description": "HDrezkaProvider — CNC Verse Web Extension",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=HDrezkaProvider&language=ru&categories=AsianDrama%2CAnime%2CTvSeries%2CMovie",
+    "baseUrl": "/api/catalog/extension?name=HDrezkaProvider&language=ru&categories=AsianDrama%2CAnime%2CTvSeries%2CMovie"
+  },
+  {
+    "name": "JioTVPlusProvider",
+    "internalName": "JioTVPlusProvider",
+    "version": 2,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/master/Logos/JioTVPlusProvider/logo.png",
+    "description": "Jio TV+ premium live channels (Sun bouquet, sports & more)",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=JioTVPlusProvider&language=ta&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=JioTVPlusProvider&language=ta&categories=Live"
+  },
+  {
+    "name": "LibriVoxAudiobook",
+    "internalName": "LibriVoxAudiobook",
+    "version": 36,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "en",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Others"
+    ],
+    "iconUrl": "https://librivox.org/wp-content/themes/librivox/images/librivox-logo.png",
+    "description": "Audiobooks in public domain",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=LibriVoxAudiobook&language=en&categories=Others",
+    "baseUrl": "/api/catalog/extension?name=LibriVoxAudiobook&language=en&categories=Others"
+  },
+  {
+    "name": "LivXowProvider",
+    "internalName": "LivXowProvider",
+    "version": 27,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://www.livxow.site/logo.jpg",
+    "description": "Watch Live Sports and TV Channels via LivXow",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=LivXowProvider&language=ta&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=LivXowProvider&language=ta&categories=Live"
+  },
+  {
+    "name": "M3UPlaylistPlayerProvider",
+    "internalName": "M3UPlaylistPlayerProvider",
+    "version": 22,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "en",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://play-lh.googleusercontent.com/V4t4JeQV2Cu9u72hKuqOW5c0IfwcZuuVS1d9PF2uJsW3rlIq-aOMTrT5bABVGaAFTcM=w480-h960-rw",
+    "description": "Add your own m3u playlists",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=M3UPlaylistPlayerProvider&language=en&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=M3UPlaylistPlayerProvider&language=en&categories=Live"
+  },
+  {
+    "name": "MLSBDProvider",
+    "internalName": "MLSBDProvider",
+    "version": 37,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "bn",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "AnimeMovie",
+      "AsianDrama"
+    ],
+    "iconUrl": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/master/Logos/MLSBD-Logo.png",
+    "description": "The largest movie link store in Bangladesh",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=MLSBDProvider&language=bn&categories=Movie%2CTvSeries%2CAnimeMovie%2CAsianDrama",
+    "baseUrl": "/api/catalog/extension?name=MLSBDProvider&language=bn&categories=Movie%2CTvSeries%2CAnimeMovie%2CAsianDrama"
+  },
+  {
+    "name": "MovieBoxProvider",
+    "internalName": "MovieBoxProvider",
+    "version": 56,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/MovieBoxProvider/icon.png",
+    "description": "Multi Language Movies and Series Provider",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=MovieBoxProvider&language=ta&categories=Movie%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=MovieBoxProvider&language=ta&categories=Movie%2CTvSeries"
+  },
+  {
+    "name": "MovieBoxProviderIN",
+    "internalName": "MovieBoxProviderIN",
+    "version": 58,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/MovieBoxProviderIN/icon.png",
+    "description": "Multi Language Movies and Series Provider (Local homepage based on region)",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=MovieBoxProviderIN&language=ta&categories=Movie%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=MovieBoxProviderIN&language=ta&categories=Movie%2CTvSeries"
+  },
+  {
+    "name": "MovieLinkBDProvider",
+    "internalName": "MovieLinkBDProvider",
+    "version": 29,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "bn",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "AnimeMovie",
+      "AsianDrama"
+    ],
+    "iconUrl": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/master/Logos/movielinkbd.webp",
+    "description": "MovieLinkBD - Largest Movie Download Site in Bangladesh",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=MovieLinkBDProvider&language=bn&categories=Movie%2CTvSeries%2CAnimeMovie%2CAsianDrama",
+    "baseUrl": "/api/catalog/extension?name=MovieLinkBDProvider&language=bn&categories=Movie%2CTvSeries%2CAnimeMovie%2CAsianDrama"
+  },
+  {
+    "name": "MoviePlusProvider",
+    "internalName": "MoviePlusProvider",
+    "version": 6,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "mx",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/MoviePlusProvider/icon.png",
+    "description": "Movie! Plus — Spanish/Latino movies & series (TMDB metadata, Yandex.Disk sources, no login)",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=MoviePlusProvider&language=mx&categories=Movie%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=MoviePlusProvider&language=mx&categories=Movie%2CTvSeries"
+  },
+  {
+    "name": "MoviezwapProvider",
+    "internalName": "MoviezwapProvider",
+    "version": 34,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "te",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie"
+    ],
+    "iconUrl": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/heads/master/Logos/MoviezwapProvider/icon.png",
+    "description": "Telugu Movies Provider - Moviezwap",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=MoviezwapProvider&language=te&categories=Movie",
+    "baseUrl": "/api/catalog/extension?name=MoviezwapProvider&language=te&categories=Movie"
+  },
+  {
+    "name": "NTVProvider",
+    "internalName": "NTVProvider",
+    "version": 6,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "en",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://ntv.st/assets/img/icons/favicon-96x96.png",
+    "description": "Live sports from NTV (ntv.st): four servers of live matches and channels",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=NTVProvider&language=en&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=NTVProvider&language=en&categories=Live"
+  },
+  {
+    "name": "PikashowProvider",
+    "internalName": "PikashowProvider",
+    "version": 34,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/master/Logos/PikashowProvider/logo.png",
+    "description": "Stream movies and series from Pikashow",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=PikashowProvider&language=ta&categories=Movie%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=PikashowProvider&language=ta&categories=Movie%2CTvSeries"
+  },
+  {
+    "name": "PlayFyProvider",
+    "internalName": "PlayFyProvider",
+    "version": 21,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/master/Logos/PlayFyTvProvider/playfy-tv-4.webp",
+    "description": "Watch Live sports and TV channels via PlayFy",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=PlayFyProvider&language=ta&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=PlayFyProvider&language=ta&categories=Live"
+  },
+  {
+    "name": "PlayZTVProvider",
+    "internalName": "PlayZTVProvider",
+    "version": 49,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/master/Logos/PlayZTVProvider/logo.jpg",
+    "description": "Watch Live TV channels & sports via PlayZTV",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=PlayZTVProvider&language=ta&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=PlayZTVProvider&language=ta&categories=Live"
+  },
+  {
+    "name": "PPVProvider",
+    "internalName": "PPVProvider",
+    "version": 4,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "en",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=ppv.st&sz=128",
+    "description": "Live sports events and 24/7 sports channels from PPV (ppv.st)",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=PPVProvider&language=en&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=PPVProvider&language=en&categories=Live"
+  },
+  {
+    "name": "RadioIndiaProvider",
+    "internalName": "RadioIndiaProvider",
+    "version": 35,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://cdn.mytuner.mobi/static/ctr/icons/App_192x192/in.png",
+    "description": "Radio India Provider",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=RadioIndiaProvider&language=ta&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=RadioIndiaProvider&language=ta&categories=Live"
+  },
+  {
+    "name": "Rtally",
+    "internalName": "Rtally",
+    "version": 54,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "Redowan, NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "Anime",
+      "AnimeMovie",
+      "AsianDrama"
+    ],
+    "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/Rtally/icon.png",
+    "description": "Movie and TV Series provider",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=Rtally&language=ta&categories=Movie%2CTvSeries%2CAnime%2CAnimeMovie%2CAsianDrama",
+    "baseUrl": "/api/catalog/extension?name=Rtally&language=ta&categories=Movie%2CTvSeries%2CAnime%2CAnimeMovie%2CAsianDrama"
+  },
+  {
+    "name": "SKTechProvider",
+    "internalName": "SKTechProvider",
+    "version": 65,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://sktechtv.org/wp-content/uploads/2026/05/sktechtv.webp",
+    "description": "Watch Live sports and TV channels via SK Tech",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=SKTechProvider&language=ta&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=SKTechProvider&language=ta&categories=Live"
+  },
+  {
+    "name": "SonyLIVProvider",
+    "internalName": "SonyLIVProvider",
+    "version": 2,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "en",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/master/Logos/SonyLIVProvider/logo.png",
+    "description": "SonyLIV movies & shows via jio",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=SonyLIVProvider&language=en&categories=Movie%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=SonyLIVProvider&language=en&categories=Movie%2CTvSeries"
+  },
+  {
+    "name": "SportzxProvider",
+    "internalName": "SportzxProvider",
+    "version": 33,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://sportzxlive.com/wp-content/uploads/2026/04/cropped-logo-1-2048x1611-1-1024x806.png",
+    "description": "Watch Live Sports Events via SportzX",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=SportzxProvider&language=ta&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=SportzxProvider&language=ta&categories=Live"
+  },
+  {
+    "name": "StreamFlixProvider",
+    "internalName": "StreamFlixProvider",
+    "version": 36,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "Anime"
+    ],
+    "iconUrl": "https://play-lh.googleusercontent.com/7geBQBtW_yN70BU81Oi2SoZvYsj5VoYrI4FmUNdqWQlchtExJb7XE_1BQysGzgJ6mBU",
+    "description": "StreamFlix Multi Language Movies and Series Provider",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=StreamFlixProvider&language=ta&categories=Movie%2CTvSeries%2CAnime",
+    "baseUrl": "/api/catalog/extension?name=StreamFlixProvider&language=ta&categories=Movie%2CTvSeries%2CAnime"
+  },
+  {
+    "name": "SubscriptionManager",
+    "internalName": "SubscriptionManager",
+    "version": 18,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/CNC%20Verse/icon.png",
+    "description": "Manage your CNCVerse subscription — remove ads with a premium plan",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=SubscriptionManager&language=ta&categories=Movie%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=SubscriptionManager&language=ta&categories=Movie%2CTvSeries"
+  },
+  {
+    "name": "TamilDhoolProvider",
+    "internalName": "TamilDhoolProvider",
+    "version": 42,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "TvSeries"
+    ],
+    "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/TamilDhoolProvider/icon.png",
+    "description": "Tamil Tv Serial/Shows Provider",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=TamilDhoolProvider&language=ta&categories=TvSeries",
+    "baseUrl": "/api/catalog/extension?name=TamilDhoolProvider&language=ta&categories=TvSeries"
+  },
+  {
+    "name": "Tamilian",
+    "internalName": "Tamilian",
+    "version": 34,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movies"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=tamilian.io&sz=%size%",
+    "description": "Movies (Tamil)",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=Tamilian&language=ta&categories=Movies",
+    "baseUrl": "/api/catalog/extension?name=Tamilian&language=ta&categories=Movies"
+  },
+  {
+    "name": "TamilUltraProvider",
+    "internalName": "TamilUltraProvider",
+    "version": 42,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/raw/refs/heads/master/Logos/TamilUltraProvider/icon.png",
+    "description": "Indian Live TV Provider",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=TamilUltraProvider&language=ta&categories=Live",
+    "baseUrl": "/api/catalog/extension?name=TamilUltraProvider&language=ta&categories=Live"
+  },
+  {
+    "name": "VegaMoviesProvider",
+    "internalName": "VegaMoviesProvider",
+    "version": 3,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "hi",
+    "authors": [
+      "megix",
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "TvSeries",
+      "Movie",
+      "AsianDrama",
+      "Anime"
+    ],
+    "iconUrl": "https://github.com/SaurabhKaperwan/CSX/raw/refs/heads/master/VegaMovies/icon.jpg",
+    "description": "VegaMovies and Rogmovies: Bollywood, Hollywood, dubbed movies, series, anime and K-dramas",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=VegaMoviesProvider&language=hi&categories=TvSeries%2CMovie%2CAsianDrama%2CAnime",
+    "baseUrl": "/api/catalog/extension?name=VegaMoviesProvider&language=hi&categories=TvSeries%2CMovie%2CAsianDrama%2CAnime"
+  },
+  {
+    "name": "Watch32",
+    "internalName": "Watch32",
+    "version": 37,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "en",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://editorialge.com/wp-content/uploads/2023/07/Watch32..jpg",
+    "description": "Watch32 is a Free Movies streaming site with over 10000 movies and TV-Series.",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=Watch32&language=en&categories=Movie%2CTvSeries",
+    "baseUrl": "/api/catalog/extension?name=Watch32&language=en&categories=Movie%2CTvSeries"
+  },
+  {
+    "name": "XonProvider",
+    "internalName": "XonProvider",
+    "version": 37,
+    "apiVersion": 1,
+    "status": 1,
+    "language": "ta",
+    "authors": [
+      "NivinCNC"
+    ],
+    "tvTypes": [
+      "TvSeries",
+      "Movie",
+      "Anime"
+    ],
+    "iconUrl": "https://play-lh.googleusercontent.com/zVq_wAus2snoO-ggyI6IomlsCzfybAozQOGYpBrv71r1--rOYOYWsr_N7DWwVp9t7ro=s248-rw",
+    "description": "Xon Provider for Anime and Cartoons - Tamil, Hindi, Telugu, English, Japanese",
+    "repositoryUrl": "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension",
+    "resolverType": "cloudstream-web",
+    "sourceType": "web-bridge",
+    "sfw": true,
+    "url": "/api/catalog/extension?name=XonProvider&language=ta&categories=TvSeries%2CMovie%2CAnime",
+    "baseUrl": "/api/catalog/extension?name=XonProvider&language=ta&categories=TvSeries%2CMovie%2CAnime"
+  }
+]

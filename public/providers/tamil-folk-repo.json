@@ -1,0 +1,8 @@
+{
+  "name": "Tamil Folk & Classics Repo",
+  "description": "Community SFW repository for classic Tamil stage plays, folk music films, and regional documentaries.",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "/providers/tamil-folk-plugins.json"
+  ]
+}

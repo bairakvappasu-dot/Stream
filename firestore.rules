@@ -1,0 +1,230 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'preferredLang', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'preferredLang', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.preferredLang in ['ta-IN', 'en']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserExtension(data, userId, extensionId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'baseUrl', 'language', 'enabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'baseUrl', 'language', 'enabled', 'repoName', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == extensionId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.baseUrl is string && data.baseUrl.size() >= 1 && data.baseUrl.size() <= 500
+        && data.language is string && data.language.size() >= 1 && data.language.size() <= 40
+        && data.enabled is bool
+        && (!('repoName' in data) || (data.repoName is string && data.repoName.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWatchlistEntry(data, userId, mediaId) {
+      return data.keys().hasAll(['mediaId', 'ownerId', 'titleTa', 'titleEn', 'positionSec', 'durationSec', 'updatedAt'])
+        && data.keys().hasOnly(['mediaId', 'ownerId', 'titleTa', 'titleEn', 'positionSec', 'durationSec', 'updatedAt'])
+        && isValidId(data.mediaId)
+        && data.mediaId == mediaId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.titleTa is string && data.titleTa.size() >= 1 && data.titleTa.size() <= 140
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 140
+        && data.positionSec is number && data.positionSec >= 0 && data.positionSec <= 86400
+        && data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 86400
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStreamRoom(data, roomId) {
+      return data.keys().hasAll(['id', 'hostId', 'hostName', 'title', 'mode', 'status', 'viewerCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'hostId', 'hostName', 'title', 'mediaId', 'mode', 'status', 'viewerCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == roomId
+        && isValidId(data.hostId)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 100
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!('mediaId' in data) || (data.mediaId is string && data.mediaId.size() <= 128))
+        && data.mode in ['webrtc-live', 'watch-party']
+        && data.status in ['live', 'ended']
+        && data.viewerCount is int && data.viewerCount >= 0 && data.viewerCount <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomMessage(data, roomId, messageId) {
+      return data.keys().hasAll(['id', 'roomId', 'senderId', 'senderName', 'text', 'createdAt'])
+        && data.keys().hasOnly(['id', 'roomId', 'senderId', 'senderName', 'text', 'createdAt'])
+        && isValidId(data.id)
+        && data.id == messageId
+        && isValidId(data.roomId)
+        && data.roomId == roomId
+        && isValidId(data.senderId)
+        && data.senderId == request.auth.uid
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSharedPost(data, postId) {
+      return data.keys().hasAll(['id', 'authorId', 'authorName', 'mediaId', 'mediaTitle', 'note', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'authorId', 'authorName', 'mediaId', 'mediaTitle', 'note', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == postId
+        && isValidId(data.authorId)
+        && data.authorId == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && isValidId(data.mediaId)
+        && data.mediaTitle is string && data.mediaTitle.size() >= 1 && data.mediaTitle.size() <= 140
+        && data.note is string && data.note.size() >= 1 && data.note.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // PII-isolated owner-only user profile
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isVerifiedUser() && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'preferredLang', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /extensions/{extensionId} {
+        allow get: if isValidId(userId) && isValidId(extensionId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(extensionId) && isVerifiedUser() && isOwner(userId)
+          && isValidUserExtension(incoming(), userId, extensionId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(extensionId) && isVerifiedUser() && isOwner(userId)
+          && isValidUserExtension(incoming(), userId, extensionId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'baseUrl', 'language', 'enabled', 'repoName', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(extensionId) && isOwner(userId);
+      }
+
+      match /watchlist/{mediaId} {
+        allow get: if isValidId(userId) && isValidId(mediaId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(mediaId) && isVerifiedUser() && isOwner(userId)
+          && isValidWatchlistEntry(incoming(), userId, mediaId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(mediaId) && isVerifiedUser() && isOwner(userId)
+          && isValidWatchlistEntry(incoming(), userId, mediaId)
+          && incoming().mediaId == existing().mediaId
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['positionSec', 'durationSec', 'titleTa', 'titleEn', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(mediaId) && isOwner(userId);
+      }
+    }
+
+    // Live WebRTC & Watch Party rooms
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(roomId) && isVerifiedUser()
+        && isValidStreamRoom(incoming(), roomId)
+        && incoming().hostId == request.auth.uid
+        && incoming().status == 'live'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(roomId) && isVerifiedUser()
+        && isValidStreamRoom(incoming(), roomId)
+        && existing().status != 'ended'
+        && incoming().id == existing().id
+        && incoming().hostId == existing().hostId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().hostId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'mediaId', 'status', 'viewerCount', 'updatedAt']))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['viewerCount', 'updatedAt']))
+        );
+      allow delete: if isValidId(roomId) && isVerifiedUser() && existing().hostId == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(roomId) && isValidId(messageId) && isSignedIn();
+        allow list: if isValidId(roomId) && isSignedIn();
+        allow create: if isValidId(roomId) && isValidId(messageId) && isVerifiedUser()
+          && isValidRoomMessage(incoming(), roomId, messageId)
+          && incoming().createdAt == request.time
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'live';
+        allow update: if false;
+        allow delete: if isValidId(roomId) && isValidId(messageId) && isVerifiedUser()
+          && existing().senderId == request.auth.uid;
+      }
+    }
+
+    // Social Sharing Posts
+    match /sharedPosts/{postId} {
+      allow get: if isValidId(postId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(postId) && isVerifiedUser()
+        && isValidSharedPost(incoming(), postId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(postId) && isVerifiedUser()
+        && isValidSharedPost(incoming(), postId)
+        && existing().authorId == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'updatedAt']);
+      allow delete: if isValidId(postId) && isVerifiedUser() && existing().authorId == request.auth.uid;
+    }
+  }
+}

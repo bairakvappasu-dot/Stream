@@ -1,0 +1,283 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Bookmark, Home, Search, Settings } from 'lucide-react';
+import {
+  getActiveProviderId,
+  loadProxyUrl,
+  seedDefaultPluginsIfNeeded,
+  setActiveProviderId,
+} from '@/lib/db';
+import { BUILTIN_PLUGIN_MANIFESTS } from '@/lib/builtinProviders';
+import { resolveEnabledProviders } from '@/lib/plugins';
+import type { HistoryEntry, MediaItem, Provider } from '@/lib/types';
+import { HomePage } from '@/pages/HomePage';
+import { SearchPage } from '@/pages/SearchPage';
+import { DetailsPage } from '@/pages/DetailsPage';
+import { PlayerPage } from '@/pages/PlayerPage';
+import { LibraryPage } from '@/pages/LibraryPage';
+import { SettingsPage } from '@/pages/SettingsPage';
+
+type RouteState =
+  | { page: 'home' }
+  | { page: 'search' }
+  | { page: 'library' }
+  | { page: 'settings' }
+  | { page: 'details'; provider: Provider; item: MediaItem }
+  | {
+      page: 'player';
+      provider: Provider;
+      episodeUrl: string;
+      mediaUrl: string;
+      title: string;
+      poster?: string;
+    };
+
+function readInitialTab(): RouteState {
+  if (typeof window === 'undefined') return { page: 'home' };
+  const h = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+  if (h === 'search' || h === 'library' || h === 'settings' || h === 'home') {
+    return { page: h };
+  }
+  return { page: 'home' };
+}
+
+export function App() {
+  const [routeStack, setRouteStack] = useState<RouteState[]>(() => [readInitialTab()]);
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const [pluginErrors, setPluginErrors] = useState<
+    Array<{ internalName: string; name: string; error: string }>
+  >([]);
+  const [activeProviderId, setActiveProvIdState] = useState<string>('');
+  const [booting, setBooting] = useState(true);
+
+  const reloadProviders = useCallback(async () => {
+    await loadProxyUrl();
+    const installed = await seedDefaultPluginsIfNeeded(BUILTIN_PLUGIN_MANIFESTS);
+    const { providers: resolved, errors } = await resolveEnabledProviders(installed);
+    setProviders(resolved);
+    setPluginErrors(errors);
+
+    const savedId = await getActiveProviderId();
+    setActiveProvIdState((prev) => {
+      const candidate = prev || savedId || '';
+      if (resolved.some((p) => p.internalName === candidate)) {
+        return candidate;
+      }
+      return resolved[0]?.internalName || '';
+    });
+    setBooting(false);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.add('dark');
+    void reloadProviders();
+  }, [reloadProviders]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const h = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+      if (h === 'home' || h === 'search' || h === 'library' || h === 'settings') {
+        setRouteStack([{ page: h }]);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const activeRoute = routeStack[routeStack.length - 1] || { page: 'home' };
+  const activeProvider =
+    providers.find((p) => p.internalName === activeProviderId) || providers[0] || null;
+
+  const pushRoute = (next: RouteState) => {
+    setRouteStack((prev) => [...prev, next]);
+  };
+
+  const popRoute = () => {
+    setRouteStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : [{ page: 'home' }]));
+  };
+
+  const switchTopTab = (tab: 'home' | 'search' | 'library' | 'settings') => {
+    if (typeof window !== 'undefined') {
+      window.location.hash = `#/${tab}`;
+    }
+    setRouteStack([{ page: tab }]);
+  };
+
+  const handleSelectProvider = (internalName: string) => {
+    setActiveProvIdState(internalName);
+    void setActiveProviderId(internalName);
+  };
+
+  const handleOpenDetails = (provider: Provider, item: MediaItem) => {
+    pushRoute({ page: 'details', provider, item });
+  };
+
+  const handlePlayEpisode = (
+    provider: Provider,
+    episode: MediaItem,
+    title: string,
+    poster?: string
+  ) => {
+    const currentDetails =
+      activeRoute.page === 'details' ? activeRoute.item.url : episode.url;
+    pushRoute({
+      page: 'player',
+      provider,
+      episodeUrl: episode.url,
+      mediaUrl: currentDetails,
+      title,
+      poster,
+    });
+  };
+
+  const handleResumeHistory = (entry: HistoryEntry) => {
+    const prov =
+      providers.find((p) => p.internalName === entry.providerInternalName) || activeProvider;
+    if (!prov) {
+      switchTopTab('settings');
+      return;
+    }
+    pushRoute({
+      page: 'player',
+      provider: prov,
+      episodeUrl: entry.url,
+      mediaUrl: entry.mediaUrl,
+      title: entry.title,
+      poster: entry.poster,
+    });
+  };
+
+  return (
+    <div className="min-h-screen bg-[#0B0F0E] text-[#F2F5F4] flex flex-col">
+      {/* Top Bar (3-zone contract on desktop, compact 48px on mobile) */}
+      <header className="sticky top-0 z-30 h-12 md:h-14 border-b border-white/10 bg-[#0B0F0E]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-8 px-4 sm:px-6">
+          <button
+            type="button"
+            onClick={() => switchTopTab('home')}
+            className="text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+          >
+            SPIDY STREAM
+          </button>
+
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-neutral-400">
+            {(
+              [
+                { id: 'home', label: 'Home' },
+                { id: 'search', label: 'Search' },
+                { id: 'library', label: 'Library' },
+                { id: 'settings', label: 'Extensions' },
+              ] as const
+            ).map((navItem) => {
+              const active = activeRoute.page === navItem.id;
+              return (
+                <button
+                  key={navItem.id}
+                  type="button"
+                  onClick={() => switchTopTab(navItem.id)}
+                  className={`whitespace-nowrap shrink-0 transition-colors hover:text-white ${
+                    active ? 'text-[#22C55E] underline underline-offset-8' : ''
+                  }`}
+                >
+                  {navItem.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => switchTopTab('settings')}
+              className="min-h-[36px] rounded-xl bg-[#16A34A] px-3.5 text-xs font-semibold text-white hover:bg-[#15803D] transition-colors whitespace-nowrap shrink-0"
+            >
+              Extensions
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-20 sm:px-6 md:pb-10">
+        {booting ? (
+          <div className="py-12 text-center text-sm text-neutral-400">
+            Loading extensions...
+          </div>
+        ) : activeRoute.page === 'home' ? (
+          <HomePage
+            providers={providers}
+            activeProvider={activeProvider}
+            pluginErrors={pluginErrors}
+            onSelectProvider={handleSelectProvider}
+            onOpenDetails={handleOpenDetails}
+            onResumeHistory={handleResumeHistory}
+            onOpenSettings={() => switchTopTab('settings')}
+          />
+        ) : activeRoute.page === 'search' ? (
+          <SearchPage
+            providers={providers}
+            onOpenDetails={handleOpenDetails}
+            onOpenSettings={() => switchTopTab('settings')}
+          />
+        ) : activeRoute.page === 'library' ? (
+          <LibraryPage
+            providers={providers}
+            onOpenDetails={handleOpenDetails}
+            onResumeHistory={handleResumeHistory}
+          />
+        ) : activeRoute.page === 'settings' ? (
+          <SettingsPage onPluginsChanged={reloadProviders} />
+        ) : activeRoute.page === 'details' ? (
+          <DetailsPage
+            provider={activeRoute.provider}
+            item={activeRoute.item}
+            onBack={popRoute}
+            onPlayEpisode={handlePlayEpisode}
+            onOpenSettings={() => switchTopTab('settings')}
+          />
+        ) : (
+          <PlayerPage
+            provider={activeRoute.provider}
+            episodeUrl={activeRoute.episodeUrl}
+            mediaUrl={activeRoute.mediaUrl}
+            title={activeRoute.title}
+            poster={activeRoute.poster}
+            onBack={popRoute}
+            onOpenSettings={() => switchTopTab('settings')}
+          />
+        )}
+      </main>
+
+      {/* Mobile Fixed Bottom Navigation (compact 56px + header 48px = 104px < 15% cap) */}
+      <nav className="fixed bottom-0 inset-x-0 z-40 h-14 pb-safe border-t border-white/10 bg-[#0B0F0E]/95 backdrop-blur-md md:hidden">
+        <div className="grid h-full grid-cols-4 items-center">
+          {(
+            [
+              { id: 'home', label: 'Home', icon: Home },
+              { id: 'search', label: 'Search', icon: Search },
+              { id: 'library', label: 'Watchlist', icon: Bookmark },
+              { id: 'settings', label: 'Settings', icon: Settings },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = activeRoute.page === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => switchTopTab(tab.id)}
+                className={`flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+                  active ? 'text-[#22C55E]' : 'text-neutral-400'
+                }`}
+              >
+                <Icon className="h-5 w-5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}
+
+export default App;

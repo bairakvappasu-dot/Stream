@@ -1,0 +1,349 @@
+import { get, set } from 'idb-keyval';
+import { DEFAULT_PROXY_URL, fetchJsonWithProxy, setProxyBase } from '@/lib/proxy';
+import type {
+  HistoryEntry,
+  InstalledPlugin,
+  MediaItem,
+  Repo,
+  RepoPlugin,
+  StoredRepo,
+  WatchlistEntry,
+} from '@/lib/types';
+
+const KEYS = {
+  REPOS: 'spidy_repos_v1',
+  PLUGINS: 'spidy_installed_plugins_v1',
+  WATCHLIST: 'spidy_watchlist_v1',
+  HISTORY: 'spidy_history_v1',
+  PROXY_URL: 'spidy_proxy_url_v1',
+  ACTIVE_PROVIDER: 'spidy_active_provider_v1',
+} as const;
+
+export async function loadProxyUrl(): Promise<string> {
+  const stored = await get<string>(KEYS.PROXY_URL);
+  const val = typeof stored === 'string' && stored.trim() ? stored.trim() : DEFAULT_PROXY_URL;
+  setProxyBase(val);
+  return val;
+}
+
+export async function saveProxyUrl(nextUrl: string): Promise<string> {
+  const clean = nextUrl.trim() || DEFAULT_PROXY_URL;
+  setProxyBase(clean);
+  await set(KEYS.PROXY_URL, clean);
+  return clean;
+}
+
+export async function getActiveProviderId(): Promise<string | null> {
+  const val = await get<string>(KEYS.ACTIVE_PROVIDER);
+  return typeof val === 'string' && val.trim() ? val : null;
+}
+
+export async function setActiveProviderId(internalName: string): Promise<void> {
+  await set(KEYS.ACTIVE_PROVIDER, internalName);
+}
+
+export async function getRepos(): Promise<StoredRepo[]> {
+  const repos = await get<StoredRepo[]>(KEYS.REPOS);
+  return Array.isArray(repos) ? repos : [];
+}
+
+function normalizeRepoInputUrl(rawUrl: string): URL {
+  let clean = rawUrl.trim();
+  if (clean && !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(clean)) {
+    clean = `https://${clean}`;
+  }
+  // Convert github.com/user/repo/blob/branch/path -> raw.githubusercontent.com/user/repo/branch/path
+  const ghBlobMatch = clean.match(
+    /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/([^/]+)\/(.+)$/i
+  );
+  if (ghBlobMatch) {
+    const [, user, repo, branch, filePath] = ghBlobMatch;
+    clean = `https://raw.githubusercontent.com/${user}/${repo}/${branch}/${filePath}`;
+  }
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(clean);
+  } catch {
+    throw new Error('Invalid repository URL.');
+  }
+  if (parsedUrl.protocol !== 'https:') {
+    throw new Error('Repository URL must use HTTPS (https://...).');
+  }
+  return parsedUrl;
+}
+
+function normalizePluginEntry(entry: unknown, idx: number, sourceUrl: string): RepoPlugin {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    throw new Error(`Invalid plugin at index ${idx}: expected object.`);
+  }
+  const p = entry as Record<string, unknown>;
+  const rawName =
+    typeof p.name === 'string' && p.name.trim()
+      ? p.name.trim()
+      : typeof p.internalName === 'string' && p.internalName.trim()
+        ? p.internalName.trim()
+        : '';
+  if (!rawName) {
+    throw new Error(`Invalid plugin at index ${idx}: missing "name" or "internalName".`);
+  }
+
+  const internalName =
+    typeof p.internalName === 'string' && p.internalName.trim()
+      ? p.internalName.trim()
+      : rawName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `plugin-${idx}`;
+
+  if (typeof p.url !== 'string' || !p.url.trim()) {
+    throw new Error(`Invalid plugin "${internalName}": missing "url".`);
+  }
+
+  let resolvedUrl = p.url.trim();
+  if (!/^https?:\/\//i.test(resolvedUrl)) {
+    try {
+      resolvedUrl = new URL(resolvedUrl, sourceUrl).toString();
+    } catch {
+      // leave as-is for explicit validation error in Settings
+    }
+  }
+
+  const className =
+    typeof p.className === 'string' && p.className.trim() ? p.className.trim() : 'default';
+
+  const parsedVersion = Number(p.version);
+  const version = Number.isFinite(parsedVersion) && parsedVersion > 0 ? parsedVersion : 1;
+
+  const parsedApiVersion = Number(p.apiVersion);
+  const apiVersion = Number.isFinite(parsedApiVersion) ? parsedApiVersion : 1;
+
+  const lang =
+    typeof p.lang === 'string' && p.lang.trim()
+      ? p.lang.trim()
+      : typeof p.language === 'string' && p.language.trim()
+        ? p.language.trim()
+        : 'en';
+
+  return {
+    internalName,
+    name: rawName,
+    url: resolvedUrl,
+    className,
+    version,
+    apiVersion,
+    lang,
+  };
+}
+
+async function resolveRepoPayload(raw: unknown, sourceUrl: string): Promise<Repo> {
+  // Case 1: Direct array of plugins (e.g. plugins.json)
+  if (Array.isArray(raw)) {
+    const plugins = raw.map((entry, idx) => normalizePluginEntry(entry, idx, sourceUrl));
+    const hostName = (() => {
+      try {
+        return new URL(sourceUrl).hostname;
+      } catch {
+        return 'Imported Repo';
+      }
+    })();
+    return {
+      name: `Plugin List (${hostName})`,
+      manifestVersion: 1,
+      plugins,
+    };
+  }
+
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Invalid repo JSON: root must be a JSON object or array.');
+  }
+
+  const obj = raw as Record<string, unknown>;
+  const repoName =
+    typeof obj.name === 'string' && obj.name.trim()
+      ? obj.name.trim()
+      : 'Custom Extension Repo';
+
+  const parsedManifest = Number(obj.manifestVersion);
+  const manifestVersion =
+    Number.isFinite(parsedManifest) && parsedManifest > 0 ? parsedManifest : 1;
+
+  // Case 2: Standard { plugins: [...] }
+  if (Array.isArray(obj.plugins)) {
+    return {
+      name: repoName,
+      description: typeof obj.description === 'string' ? obj.description.trim() : undefined,
+      manifestVersion,
+      plugins: obj.plugins.map((entry, idx) => normalizePluginEntry(entry, idx, sourceUrl)),
+    };
+  }
+
+  // Case 3: CloudStream { pluginLists: ["https://.../plugins.json"] }
+  if (Array.isArray(obj.pluginLists) && obj.pluginLists.length > 0) {
+    const listUrls = obj.pluginLists.filter(
+      (u): u is string => typeof u === 'string' && u.trim().startsWith('https://')
+    );
+    if (listUrls.length === 0) {
+      throw new Error('Invalid repo JSON: "pluginLists" contains no valid HTTPS URLs.');
+    }
+
+    const allPlugins: RepoPlugin[] = [];
+    for (const listUrl of listUrls.slice(0, 8)) {
+      const cleanListUrl = listUrl.trim();
+      const listJson = await fetchJsonWithProxy<unknown>(cleanListUrl);
+      if (Array.isArray(listJson)) {
+        listJson.forEach((entry, idx) => {
+          allPlugins.push(normalizePluginEntry(entry, idx, cleanListUrl));
+        });
+      } else if (
+        listJson &&
+        typeof listJson === 'object' &&
+        Array.isArray((listJson as Record<string, unknown>).plugins)
+      ) {
+        ((listJson as Record<string, unknown>).plugins as unknown[]).forEach((entry, idx) => {
+          allPlugins.push(normalizePluginEntry(entry, idx, cleanListUrl));
+        });
+      }
+    }
+
+    return {
+      name: repoName,
+      description: typeof obj.description === 'string' ? obj.description.trim() : undefined,
+      manifestVersion,
+      plugins: allPlugins,
+    };
+  }
+
+  throw new Error(
+    'Invalid repo JSON: expected "plugins" array or CloudStream "pluginLists" array.'
+  );
+}
+
+export async function addRepoByUrl(rawUrl: string): Promise<StoredRepo> {
+  const parsedUrl = normalizeRepoInputUrl(rawUrl);
+  const rawJson = await fetchJsonWithProxy<unknown>(parsedUrl.toString());
+  const validated = await resolveRepoPayload(rawJson, parsedUrl.toString());
+
+  const storedRepo: StoredRepo = {
+    ...validated,
+    url: parsedUrl.toString(),
+    addedAt: Date.now(),
+  };
+
+  const current = await getRepos();
+  const next = [storedRepo, ...current.filter((r) => r.url !== storedRepo.url)];
+  await set(KEYS.REPOS, next);
+  return storedRepo;
+}
+
+export async function removeRepoByUrl(repoUrl: string): Promise<StoredRepo[]> {
+  const current = await getRepos();
+  const next = current.filter((r) => r.url !== repoUrl);
+  await set(KEYS.REPOS, next);
+  return next;
+}
+
+export async function getInstalledPlugins(): Promise<InstalledPlugin[]> {
+  const list = await get<InstalledPlugin[]>(KEYS.PLUGINS);
+  return Array.isArray(list) ? list : [];
+}
+
+export async function seedDefaultPluginsIfNeeded(defaults: RepoPlugin[]): Promise<InstalledPlugin[]> {
+  const existing = await get<InstalledPlugin[]>(KEYS.PLUGINS);
+  if (existing !== undefined) {
+    return Array.isArray(existing) ? existing : [];
+  }
+  const seeded: InstalledPlugin[] = defaults.map((p) => ({
+    ...p,
+    repoUrl: 'builtin://spidy-stream',
+    enabled: p.apiVersion <= 1,
+    installedAt: Date.now(),
+    builtIn: true,
+  }));
+  await set(KEYS.PLUGINS, seeded);
+  return seeded;
+}
+
+export async function installPlugin(
+  plugin: RepoPlugin,
+  repoUrl: string,
+  builtIn = false
+): Promise<InstalledPlugin[]> {
+  const current = await getInstalledPlugins();
+  const entry: InstalledPlugin = {
+    ...plugin,
+    repoUrl,
+    enabled: plugin.apiVersion <= 1,
+    installedAt: Date.now(),
+    builtIn,
+  };
+  const idx = current.findIndex((p) => p.internalName === plugin.internalName);
+  const next =
+    idx >= 0
+      ? current.map((p, i) => (i === idx ? { ...entry, enabled: p.enabled } : p))
+      : [...current, entry];
+  await set(KEYS.PLUGINS, next);
+  return next;
+}
+
+export async function uninstallPlugin(internalName: string): Promise<InstalledPlugin[]> {
+  const current = await getInstalledPlugins();
+  const next = current.filter((p) => p.internalName !== internalName);
+  await set(KEYS.PLUGINS, next);
+  return next;
+}
+
+export async function setPluginEnabled(
+  internalName: string,
+  enabled: boolean
+): Promise<InstalledPlugin[]> {
+  const current = await getInstalledPlugins();
+  const next = current.map((p) =>
+    p.internalName === internalName ? { ...p, enabled: p.apiVersion <= 1 ? enabled : false } : p
+  );
+  await set(KEYS.PLUGINS, next);
+  return next;
+}
+
+export async function getWatchlist(): Promise<WatchlistEntry[]> {
+  const list = await get<WatchlistEntry[]>(KEYS.WATCHLIST);
+  return Array.isArray(list) ? list : [];
+}
+
+export async function toggleWatchlistItem(
+  item: MediaItem,
+  providerInternalName: string
+): Promise<{ added: boolean; list: WatchlistEntry[] }> {
+  const current = await getWatchlist();
+  const exists = current.some((w) => w.url === item.url);
+  const next = exists
+    ? current.filter((w) => w.url !== item.url)
+    : [
+        {
+          ...item,
+          providerInternalName,
+          addedAt: Date.now(),
+        },
+        ...current,
+      ];
+  await set(KEYS.WATCHLIST, next);
+  return { added: !exists, list: next };
+}
+
+export async function getHistory(): Promise<HistoryEntry[]> {
+  const list = await get<HistoryEntry[]>(KEYS.HISTORY);
+  return Array.isArray(list) ? list.sort((a, b) => b.updatedAt - a.updatedAt) : [];
+}
+
+export async function getHistoryEntry(url: string): Promise<HistoryEntry | undefined> {
+  const list = await getHistory();
+  return list.find((h) => h.url === url);
+}
+
+export async function saveHistoryEntry(entry: HistoryEntry): Promise<HistoryEntry[]> {
+  const current = await getHistory();
+  const next = [entry, ...current.filter((h) => h.url !== entry.url)].slice(0, 100);
+  await set(KEYS.HISTORY, next);
+  return next;
+}
+
+export async function clearHistory(): Promise<void> {
+  await set(KEYS.HISTORY, []);
+}
