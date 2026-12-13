@@ -27,6 +27,7 @@ import kotlin.math.roundToInt
 val mapper: JsonMapper = JsonMapper.builder()
     .addModule(kotlinModule())
     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+    .configure(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY, true)
     .build()
 interface IDownloadableMinimum {
     val url: String
