@@ -44,12 +44,14 @@ enum class ExtractorLinkType {
 }
 
 private fun inferTypeFromUrl(url: String): ExtractorLinkType {
+    if (url.startsWith("magnet:", ignoreCase = true)) return ExtractorLinkType.MAGNET
     val path = runCatching { URI(url).path?.lowercase() }.getOrNull() ?: url.lowercase()
     return when {
         path.contains(".m3u8") -> ExtractorLinkType.M3U8
         path.contains(".mpd") -> ExtractorLinkType.DASH
         path.endsWith(".torrent") -> ExtractorLinkType.TORRENT
-        url.startsWith("magnet:") -> ExtractorLinkType.MAGNET
+        url.contains("format=m3u8", ignoreCase = true) -> ExtractorLinkType.M3U8
+        url.contains("format=mpd", ignoreCase = true) -> ExtractorLinkType.DASH
         else -> ExtractorLinkType.VIDEO
     }
 }
@@ -248,8 +250,8 @@ private val packedRegex = Regex("""eval\(function\(p,a,c,k,e,.*\)\)""", RegexOpt
 fun getPacked(string: String): String? = packedRegex.find(string)?.value
 
 fun getAndUnpack(string: String): String {
-    val packedText = getPacked(string)
-    return JsUnpacker(packedText).unpack() ?: string
+    val packedText = getPacked(string) ?: return string
+    return runCatching { JsUnpacker(packedText).unpack() }.getOrNull() ?: string
 }
 
 fun httpsify(url: String): String = if (url.startsWith("//")) "https:$url" else url
@@ -301,6 +303,71 @@ suspend fun getPostForm(requestUrl: String, html: String): String? {
     ).text
 }
 
+private val streamRegex = Regex(
+    """https?:[\\/]{2}[^\s"'<>]+?\.(?:m3u8|mp4|mpd)(?:[^\s"'<>]*)""",
+    RegexOption.IGNORE_CASE,
+)
+
+private val attrRegex = Regex(
+    """(?:file|src|source|hls|video_url|stream_url|url)\s*[:=]\s*["']([^"']{6,})["']""",
+    RegexOption.IGNORE_CASE,
+)
+
+private val junkRegex = Regex("""(sprite|thumb|poster|preview|banner)""", RegexOption.IGNORE_CASE)
+
+private const val MOBILE_UA =
+    "Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+fun isDirectStream(url: String): Boolean {
+    if (url.startsWith("magnet:", ignoreCase = true)) return true
+    val path = runCatching { URI(url).path }.getOrNull()?.lowercase() ?: return false
+    return path.endsWith(".m3u8") || path.endsWith(".mp4") || path.endsWith(".mpd") ||
+        path.endsWith(".torrent")
+}
+
+private fun originOf(url: String): String = runCatching {
+    val u = URI(url)
+    "${u.scheme}://${u.authority}"
+}.getOrDefault("")
+
+private fun cleanStreamUrl(raw: String): String = raw
+    .replace("\\/", "/")
+    .replace("\\u002F", "/", ignoreCase = true)
+    .replace("\\u0026", "&", ignoreCase = true)
+    .replace("&amp;", "&")
+    .trim()
+    .trimEnd(',', ';', ')', ']', '}')
+    .let { if (it.startsWith("//")) "https:$it" else it }
+
+private fun qualityFromUrl(url: String): Int =
+    Regex("""(?:^|[^\d])(2160|1440|1080|720|480|360|240)(?:p|[^\d]|$)""")
+        .find(url.lowercase())?.groupValues?.get(1)?.toIntOrNull()
+        ?: Qualities.Unknown.value
+
+private fun collectStreams(html: String): List<String> {
+    val out = LinkedHashSet<String>()
+
+    for (m in streamRegex.findAll(html)) out += cleanStreamUrl(m.value)
+    for (m in attrRegex.findAll(html)) {
+        val v = cleanStreamUrl(m.groupValues[1])
+        if (v.startsWith("http") &&
+            (v.contains(".m3u8", true) || v.contains(".mp4", true) || v.contains(".mpd", true))
+        ) out += v
+    }
+
+    runCatching { Jsoup.parse(html) }.getOrNull()?.let { doc ->
+        for (el in doc.select("video[src], video[data-src], source[src], video source, iframe[src]")) {
+            val v = cleanStreamUrl(el.attr("src").ifBlank { el.attr("data-src") })
+            if (v.startsWith("http")) out += v
+        }
+    }
+
+    return out
+        .filter { it.startsWith("http") && !junkRegex.containsMatchIn(it) }
+        .distinct()
+        .take(10)
+}
+
 abstract class ExtractorApi {
     abstract val name: String
     abstract val mainUrl: String
@@ -341,10 +408,26 @@ open class GenericEmbedExtractor(
     override val mainUrl: String = "https://",
     override val requiresReferer: Boolean = true,
 ) : ExtractorApi() {
-    private val streamRegex = Regex(
-        """(https?://[^\s"'<>\\]+\.(?:m3u8|mp4|mpd)(?:[^\s"'<>\\]*)?)""",
-        RegexOption.IGNORE_CASE,
-    )
+
+    private fun emit(streamUrl: String, ref: String, callback: (ExtractorLink) -> Unit) {
+        val host = runCatching { URI(streamUrl).host }.getOrNull() ?: name
+        callback(
+            newExtractorLink(
+                source = host,
+                name = host,
+                url = streamUrl,
+                type = inferTypeFromUrl(streamUrl),
+            ) {
+                this.referer = ref
+                this.quality = qualityFromUrl(streamUrl)
+                this.headers = buildMap {
+                    put("User-Agent", USER_AGENT)
+                    val origin = originOf(ref)
+                    if (origin.isNotBlank()) put("Origin", origin)
+                }
+            }
+        )
+    }
 
     override suspend fun getUrl(
         url: String,
@@ -352,33 +435,51 @@ open class GenericEmbedExtractor(
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ) {
-        if (url.contains(".m3u8", ignoreCase = true) || url.contains(".mp4", ignoreCase = true)) {
-            callback(
-                newExtractorLink(name, name, url) {
-                    this.referer = referer ?: url
-                }
-            )
+        if (isDirectStream(url)) {
+            emit(url, referer ?: url, callback)
             return
         }
-        val resText = app.get(url, referer = referer ?: mainUrl).text
-        val unpacked = buildString {
-            append(resText)
-            append('\n')
-            append(getAndUnpack(resText))
-        }
-        val foundUrls = streamRegex.findAll(unpacked)
-            .map { it.groupValues[1].replace("\\/", "/") }
-            .distinct()
-            .take(8)
-            .toList()
 
-        for (streamUrl in foundUrls) {
-            callback(
-                newExtractorLink(name, name, streamUrl) {
-                    this.referer = url
-                    this.quality = Qualities.P720.value
-                }
-            )
+        val pageReferer = referer ?: mainUrl
+        val origin = originOf(url)
+
+        val attempts: List<suspend () -> String?> = listOf(
+            {
+                runCatching {
+                    app.get(url, referer = pageReferer, headers = mapOf("User-Agent" to USER_AGENT)).text
+                }.getOrNull()
+            },
+            {
+                runCatching {
+                    app.get(url, headers = mapOf("User-Agent" to USER_AGENT, "Referer" to url)).text
+                }.getOrNull()
+            },
+            {
+                runCatching {
+                    app.post(url, referer = pageReferer, data = mapOf<String, String>()).text
+                }.getOrNull()
+            },
+            {
+                runCatching {
+                    app.get(url, headers = buildMap {
+                        put("User-Agent", MOBILE_UA)
+                        put("Referer", url)
+                        if (origin.isNotBlank()) put("Origin", origin)
+                    }).text
+                }.getOrNull()
+            },
+        )
+
+        for (attempt in attempts) {
+            val body = attempt() ?: continue
+            if (body.isBlank()) continue
+
+            val unpacked = runCatching { getAndUnpack(body) }.getOrDefault("")
+            val found = collectStreams(body + "\n" + unpacked)
+            if (found.isEmpty()) continue
+
+            for (s in found) emit(s, url, callback)
+            return
         }
     }
 }
@@ -425,10 +526,16 @@ suspend fun loadExtractor(
 ): Boolean {
     coroutineScope { ensureActive() }
     val currentUrl = httpsify(url.trim())
-    if (currentUrl.contains(".m3u8", ignoreCase = true) || currentUrl.contains(".mp4", ignoreCase = true)) {
+
+    if (isDirectStream(currentUrl)) {
         callback(
-            newExtractorLink("Direct", "Direct Stream", currentUrl) {
-                this.referer = referer ?: ""
+            newExtractorLink(
+                source = "Direct",
+                name = "Direct Stream",
+                url = currentUrl,
+                type = inferTypeFromUrl(currentUrl),
+            ) {
+                this.referer = referer ?: currentUrl
             }
         )
         return true
@@ -436,49 +543,40 @@ suspend fun loadExtractor(
 
     val compareUrl = currentUrl.lowercase().replace(schemaStripRegex, "")
     val snapshot = extractorApis.withLock { it.toList() }
+    val tried = mutableSetOf<String>()
+
+    suspend fun tryOne(extractor: ExtractorApi): Boolean {
+        var emitted = false
+        runCatching {
+            extractor.getUrl(currentUrl, referer, subtitleCallback) { link ->
+                emitted = true
+                callback(link)
+            }
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            logError(e)
+        }
+        return emitted
+    }
 
     for (index in snapshot.lastIndex downTo 0) {
         val extractor = snapshot[index]
         val base = extractor.mainUrl.lowercase().replace(schemaStripRegex, "")
-        if (base.isNotBlank() && compareUrl.startsWith(base)) {
-            var emitted = false
-            runCatching {
-                extractor.getUrl(currentUrl, referer, subtitleCallback) { link ->
-                    emitted = true
-                    callback(link)
-                }
-            }.onFailure { e ->
-                if (e is CancellationException) throw e
-                logError(e)
-            }
-            if (emitted) return true
-        }
+        if (base.isBlank() || !compareUrl.startsWith(base)) continue
+        if (!tried.add(base)) continue
+        if (tryOne(extractor)) return true
     }
 
+    var fuzzyTries = 0
     for (index in snapshot.lastIndex downTo 0) {
+        if (fuzzyTries >= 2) break
         val extractor = snapshot[index]
-        if (extractor.mainUrl.length > 8 && Levenshtein.partialRatio(extractor.mainUrl, currentUrl) > 80) {
-            var emitted = false
-            runCatching {
-                extractor.getUrl(currentUrl, referer, subtitleCallback) { link ->
-                    emitted = true
-                    callback(link)
-                }
-            }.onFailure { e ->
-                if (e is CancellationException) throw e
-                logError(e)
-            }
-            if (emitted) return true
-        }
+        if (extractor.mainUrl.length <= 8) continue
+        if (Levenshtein.partialRatio(extractor.mainUrl, currentUrl) <= 80) continue
+        if (!tried.add("fuzzy:" + extractor.mainUrl)) continue
+        fuzzyTries++
+        if (tryOne(extractor)) return true
     }
 
-    // Generic embed fallback so arbitrary iframe hosts with packed/direct m3u8/mp4 still play
-    var fallbackEmitted = false
-    runCatching {
-        GenericEmbedExtractor("Stream", currentUrl).getUrl(currentUrl, referer, subtitleCallback) { link ->
-            fallbackEmitted = true
-            callback(link)
-        }
-    }
-    return fallbackEmitted
+    return tryOne(GenericEmbedExtractor("Stream", currentUrl))
 }
