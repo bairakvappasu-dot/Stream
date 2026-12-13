@@ -11,7 +11,6 @@ import {
   setPluginEnabled,
   uninstallPlugin,
 } from '@/lib/db';
-import { BUILTIN_PLUGIN_MANIFESTS } from '@/lib/builtinProviders';
 import { clearPluginCache, isValidJsDelivrPluginUrl } from '@/lib/plugins';
 import { DEFAULT_PROXY_URL } from '@/lib/proxy';
 import {
@@ -149,7 +148,7 @@ export const SettingsPage: React.FC<{
 
   const installedMap = new Map(installed.map((p) => [p.internalName, p]));
 
-  // Aggregate available repo plugins + built-in manifests
+  // Show only user-added repositories
   const availableGroups: Array<{
     repoName: string;
     repoUrl: string;
@@ -157,23 +156,13 @@ export const SettingsPage: React.FC<{
     manifestVersion?: number;
     builtIn?: boolean;
     plugins: RepoPlugin[];
-  }> = [
-    ...repos.map((r) => ({
-      repoName: r.name,
-      repoUrl: r.url,
-      description: r.description,
-      manifestVersion: r.manifestVersion,
-      plugins: r.plugins,
-    })),
-    {
-      repoName: 'Built-in Client Providers',
-      repoUrl: 'builtin://spidy-stream',
-      description: 'Client-side providers routed through px()',
-      manifestVersion: 1,
-      builtIn: true,
-      plugins: BUILTIN_PLUGIN_MANIFESTS,
-    },
-  ];
+  }> = repos.map((r) => ({
+    repoName: r.name,
+    repoUrl: r.url,
+    description: r.description,
+    manifestVersion: r.manifestVersion,
+    plugins: r.plugins,
+  }));
 
   return (
     <div className="space-y-8 pb-10">

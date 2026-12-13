@@ -60,4 +60,36 @@ object SecurityGuard {
         }
         return out to blocked
     }
+
+    fun inspectCs3Archive(file: java.io.File): Pair<Boolean, String> {
+        if (!file.exists() || file.length() <= 0L) {
+            return false to "Missing or empty .cs3 package."
+        }
+        if (file.length() > 30L * 1024L * 1024L) {
+            return false to "Package exceeds 30 MB safety limit."
+        }
+        return runCatching {
+            java.util.zip.ZipFile(file).use { zip ->
+                var hasManifest = false
+                var hasDex = false
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    val name = entry.name
+                    if (name.contains("..") || name.startsWith("/")) {
+                        return@use false to "Unsafe archive path detected ($name)."
+                    }
+                    if (name == "manifest.json") hasManifest = true
+                    if (name == "classes.dex") hasDex = true
+                }
+                when {
+                    !hasManifest -> false to "Missing manifest.json inside .cs3"
+                    !hasDex -> false to "Missing classes.dex inside .cs3"
+                    else -> true to "Verified CS3 package (${file.length() / 1024} KB)"
+                }
+            }
+        }.getOrElse { err ->
+            false to "Corrupt CS3 archive: ${err.message ?: "invalid zip"}"
+        }
+    }
 }

@@ -1,16 +1,33 @@
 package com.example
 
-import org.junit.Assert.*
+import com.example.provider.ExtensionRepoManager
+import com.example.provider.SecurityGuard
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
-/**
- * Example local unit test, which will execute on the development machine (host).
- *
- * See [testing documentation](http://d.android.com/tools/testing).
- */
 class ExampleUnitTest {
-  @Test
-  fun addition_isCorrect() {
-    assertEquals(4, 2 + 2)
-  }
+    @Test
+    fun normalizeRepoUrl_convertsGithubBlobToRaw() {
+        val input = "https://github.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/blob/builds/CNC.json"
+        val expected = "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/builds/CNC.json"
+        assertEquals(expected, ExtensionRepoManager.normalizeRepoUrl(input))
+    }
+
+    @Test
+    fun securityGuard_validatesSafeHttpsAndRejectsDangerousSchemes() {
+        assertTrue(SecurityGuard.isSafeUrl("https://raw.githubusercontent.com/example/CNC.json", requireHttps = true))
+        assertFalse(SecurityGuard.isSafeUrl("http://example.com/CNC.json", requireHttps = true))
+        assertFalse(SecurityGuard.isSafeUrl("javascript:alert(1)", requireHttps = false))
+        assertFalse(SecurityGuard.isSafeUrl("https://example.com/payload.apk", requireHttps = true))
+    }
+
+    @Test
+    fun securityGuard_rejectsMissingCs3Archive() {
+        val missing = File("/tmp/non_existent_plugin_test.cs3")
+        val (valid, _) = SecurityGuard.inspectCs3Archive(missing)
+        assertFalse(valid)
+    }
 }

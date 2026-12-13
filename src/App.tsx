@@ -6,7 +6,6 @@ import {
   seedDefaultPluginsIfNeeded,
   setActiveProviderId,
 } from '@/lib/db';
-import { BUILTIN_PLUGIN_MANIFESTS } from '@/lib/builtinProviders';
 import { resolveEnabledProviders } from '@/lib/plugins';
 import { runFullSafetyScanAndHeal } from '@/lib/securityGuard';
 import type { HistoryEntry, MediaItem, Provider } from '@/lib/types';
@@ -54,7 +53,7 @@ export function App() {
   const reloadProviders = useCallback(async () => {
     await loadProxyUrl();
     await runFullSafetyScanAndHeal(false).catch(() => null);
-    const installed = await seedDefaultPluginsIfNeeded(BUILTIN_PLUGIN_MANIFESTS);
+    const installed = await seedDefaultPluginsIfNeeded([]);
     const { providers: resolved, errors } = await resolveEnabledProviders(installed);
     setProviders(resolved);
     setPluginErrors(errors);

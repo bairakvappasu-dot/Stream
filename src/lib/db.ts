@@ -262,20 +262,19 @@ export async function getInstalledPlugins(): Promise<InstalledPlugin[]> {
   return Array.isArray(list) ? list : [];
 }
 
-export async function seedDefaultPluginsIfNeeded(defaults: RepoPlugin[]): Promise<InstalledPlugin[]> {
+export async function seedDefaultPluginsIfNeeded(_defaults: RepoPlugin[]): Promise<InstalledPlugin[]> {
   const existing = await get<InstalledPlugin[]>(KEYS.PLUGINS);
-  if (existing !== undefined) {
-    return Array.isArray(existing) ? existing : [];
+  if (Array.isArray(existing)) {
+    const userOnly = existing.filter(
+      (p) => !p.builtIn && p.repoUrl !== 'builtin://spidy-stream'
+    );
+    if (userOnly.length !== existing.length) {
+      await set(KEYS.PLUGINS, userOnly);
+    }
+    return userOnly;
   }
-  const seeded: InstalledPlugin[] = defaults.map((p) => ({
-    ...p,
-    repoUrl: 'builtin://spidy-stream',
-    enabled: p.apiVersion <= 1,
-    installedAt: Date.now(),
-    builtIn: true,
-  }));
-  await set(KEYS.PLUGINS, seeded);
-  return seeded;
+  await set(KEYS.PLUGINS, []);
+  return [];
 }
 
 export async function installPlugin(

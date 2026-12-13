@@ -44,7 +44,15 @@ export const SearchPage: React.FC<{
     setLoading(true);
     void Promise.allSettled(
       targetProviders.map(async (prov) => {
-        const items = await prov.search(debouncedQuery, 1);
+        const rawItems = await prov.search(debouncedQuery, 1);
+        const qNorm = debouncedQuery.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const items = [...rawItems].sort((a, b) => {
+          const aNorm = a.title.toLowerCase().replace(/[^a-z0-9]/g, '');
+          const bNorm = b.title.toLowerCase().replace(/[^a-z0-9]/g, '');
+          const aScore = aNorm === qNorm ? 0 : aNorm.startsWith(qNorm) ? 1 : aNorm.includes(qNorm) ? 2 : 3;
+          const bScore = bNorm === qNorm ? 0 : bNorm.startsWith(qNorm) ? 1 : bNorm.includes(qNorm) ? 2 : 3;
+          return aScore - bScore;
+        });
         return { provider: prov, items };
       })
     ).then((settled) => {
