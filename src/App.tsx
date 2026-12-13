@@ -15,6 +15,7 @@ import { DetailsPage } from '@/pages/DetailsPage';
 import { PlayerPage } from '@/pages/PlayerPage';
 import { LibraryPage } from '@/pages/LibraryPage';
 import { SettingsPage } from '@/pages/SettingsPage';
+import spidyLogo from '@/assets/images/spidy_stream_logo_1797159245902.jpg';
 
 type RouteState =
   | { page: 'home' }
@@ -154,9 +155,15 @@ export function App() {
           <button
             type="button"
             onClick={() => switchTopTab('home')}
-            className="text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
           >
-            SPIDY STREAM
+            <img
+              src={spidyLogo}
+              alt="SPIDY STREAM"
+              referrerPolicy="no-referrer"
+              className="h-8 w-8 rounded-lg border border-[#22C55E]/40 object-cover shrink-0"
+            />
+            <span>SPIDY STREAM</span>
           </button>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-neutral-400">

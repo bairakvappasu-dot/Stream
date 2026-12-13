@@ -1,8 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
   <rect width="512" height="512" rx="112" fill="#0B0F0E"/>
-  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#16A34A" stroke-opacity="0.35" stroke-width="4"/>
-  <path d="M168 148L364 256L168 364V148Z" fill="#16A34A"/>
-  <path d="M168 202L284 256L168 310V202Z" fill="#0B0F0E" fill-opacity="0.35"/>
-  <rect x="132" y="180" width="16" height="152" rx="8" fill="#F59E0B"/>
-  <rect x="100" y="216" width="16" height="80" rx="8" fill="#F59E0B" fill-opacity="0.7"/>
+  <rect x="16" y="16" width="480" height="480" rx="100" stroke="#22C55E" stroke-opacity="0.55" stroke-width="6"/>
+  <g stroke="#22C55E" stroke-opacity="0.28" stroke-width="3">
+    <line x1="256" y1="76" x2="256" y2="436"/>
+    <line x1="100" y1="166" x2="412" y2="346"/>
+    <line x1="100" y1="346" x2="412" y2="166"/>
+    <circle cx="256" cy="256" r="142"/>
+    <circle cx="256" cy="256" r="98"/>
+  </g>
+  <path d="M182 142L376 256L182 370V142Z" fill="#16A34A" stroke="#22C55E" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M214 194L322 256L214 318V194Z" fill="#0B0F0E" stroke="#22C55E" stroke-width="5" stroke-linejoin="round"/>
+  <line x1="214" y1="256" x2="322" y2="256" stroke="#22C55E" stroke-width="3" stroke-opacity="0.8"/>
 </svg>
