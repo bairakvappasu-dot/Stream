@@ -132,7 +132,7 @@ private val EmeraldBright = Color(0xFF22C55E)
 private val MutedText = Color(0xFF9CA3AF)
 private val ErrorRed = Color(0xFFF87171)
 
-class MainActivity : AppComponentActivity() {
+class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CommonActivity.activity = this
