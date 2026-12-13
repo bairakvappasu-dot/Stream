@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bookmark, Home, Search, Settings } from 'lucide-react';
+import { Bookmark, Home, Search, Settings, ShieldCheck } from 'lucide-react';
 import {
   getActiveProviderId,
   loadProxyUrl,
@@ -8,6 +8,7 @@ import {
 } from '@/lib/db';
 import { BUILTIN_PLUGIN_MANIFESTS } from '@/lib/builtinProviders';
 import { resolveEnabledProviders } from '@/lib/plugins';
+import { runFullSafetyScanAndHeal } from '@/lib/securityGuard';
 import type { HistoryEntry, MediaItem, Provider } from '@/lib/types';
 import { HomePage } from '@/pages/HomePage';
 import { SearchPage } from '@/pages/SearchPage';
@@ -52,6 +53,7 @@ export function App() {
 
   const reloadProviders = useCallback(async () => {
     await loadProxyUrl();
+    await runFullSafetyScanAndHeal(false).catch(() => null);
     const installed = await seedDefaultPluginsIfNeeded(BUILTIN_PLUGIN_MANIFESTS);
     const { providers: resolved, errors } = await resolveEnabledProviders(installed);
     setProviders(resolved);
@@ -191,7 +193,16 @@ export function App() {
             })}
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => switchTopTab('settings')}
+              aria-label="Security Shield"
+              title="Security Shield & Auto-Heal"
+              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-white/10 bg-[#121816] text-[#22C55E] hover:border-[#16A34A]/60 transition-colors shrink-0"
+            >
+              <ShieldCheck className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={() => switchTopTab('settings')}

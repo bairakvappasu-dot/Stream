@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
 fun SpidyStreamAndroidApp(vm: SpidyViewModel = viewModel()) {
     val context = LocalContext.current
     var showAddAddonDialog by remember { mutableStateOf(false) }
+    var showSafetyDialog by remember { mutableStateOf(false) }
     var addonUrlInput by remember { mutableStateOf("") }
     var queryInput by remember { mutableStateOf(vm.searchQuery) }
 
@@ -167,6 +169,14 @@ fun SpidyStreamAndroidApp(vm: SpidyViewModel = viewModel()) {
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = CardSurface),
                 actions = {
+                    IconButton(
+                        onClick = {
+                            vm.runSafetyCheckAndHeal()
+                            showSafetyDialog = true
+                        }
+                    ) {
+                        Icon(Icons.Default.Shield, contentDescription = "Security Shield", tint = EmeraldAccent)
+                    }
                     IconButton(onClick = { showAddAddonDialog = true }) {
                         Icon(Icons.Default.Add, contentDescription = "Add Stremio Addon", tint = EmeraldAccent)
                     }
@@ -271,6 +281,37 @@ fun SpidyStreamAndroidApp(vm: SpidyViewModel = viewModel()) {
                 }
             }
         }
+    }
+
+    if (showSafetyDialog) {
+        val report = vm.safetyReport
+        AlertDialog(
+            onDismissRequest = { showSafetyDialog = false },
+            containerColor = CardSurface,
+            titleContentColor = Color.White,
+            textContentColor = Color.White,
+            title = { Text("Security Shield & Auto-Heal") },
+            text = {
+                Text(
+                    text = report?.summary ?: "Scan complete.",
+                    color = Color(0xFFD1D5DB),
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { vm.runSafetyCheckAndHeal() },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent)
+                ) {
+                    Text("Rescan")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSafetyDialog = false }) {
+                    Text("Close", color = MutedText)
+                }
+            }
+        )
     }
 
     if (showAddAddonDialog) {

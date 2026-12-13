@@ -6,10 +6,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.provider.AndroidSafetyReport
 import com.example.provider.MediaDetails
 import com.example.provider.MediaItem
 import com.example.provider.Provider
 import com.example.provider.ProviderRegistry
+import com.example.provider.SecurityGuard
 import com.example.provider.StreamLink
 import com.example.provider.loadStremioAddonProvider
 import kotlinx.coroutines.launch
@@ -45,6 +47,9 @@ class SpidyViewModel : ViewModel() {
     var playingLink by mutableStateOf<StreamLink?>(null)
         private set
 
+    var safetyReport by mutableStateOf<AndroidSafetyReport?>(null)
+        private set
+
     val activeProvider: Provider
         get() = providers.getOrElse(activeProviderIndex) { providers.first() }
 
@@ -66,8 +71,9 @@ class SpidyViewModel : ViewModel() {
             errorMessage = null
             runCatching { activeProvider.home(page) }
                 .onSuccess { fetched ->
+                    val (clean, _) = SecurityGuard.sanitizeItems(fetched)
                     currentPage = page
-                    items = if (page == 1) fetched else (items + fetched).distinctBy { it.id }
+                    items = if (page == 1) clean else (items + clean).distinctBy { it.id }
                 }
                 .onFailure { err ->
                     errorMessage = err.message ?: "Unable to load ${activeProvider.name}"
@@ -87,8 +93,9 @@ class SpidyViewModel : ViewModel() {
             errorMessage = null
             runCatching { activeProvider.search(query, page) }
                 .onSuccess { fetched ->
+                    val (clean, _) = SecurityGuard.sanitizeItems(fetched)
                     currentPage = page
-                    items = fetched
+                    items = clean
                 }
                 .onFailure { err ->
                     errorMessage = err.message ?: "Search failed"
@@ -107,8 +114,12 @@ class SpidyViewModel : ViewModel() {
                 d to l
             }
                 .onSuccess { (details, links) ->
-                    activeDetails = details
-                    activeLinks = links
+                    val (safeLinks, _) = SecurityGuard.sanitizeLinks(links)
+                    activeDetails = details.copy(
+                        title = SecurityGuard.sanitizeText(details.title).ifBlank { "Untitled" },
+                        synopsis = SecurityGuard.sanitizeText(details.synopsis),
+                    )
+                    activeLinks = safeLinks
                 }
                 .onFailure { err ->
                     errorMessage = err.message ?: "Failed to load details"
@@ -128,8 +139,9 @@ class SpidyViewModel : ViewModel() {
             errorMessage = null
             runCatching { activeProvider.links(episodeUrl) }
                 .onSuccess { links ->
-                    activeLinks = links
-                    val playable = links.firstOrNull { it.type != "youtube" }
+                    val (safeLinks, _) = SecurityGuard.sanitizeLinks(links)
+                    activeLinks = safeLinks
+                    val playable = safeLinks.firstOrNull { it.type != "youtube" }
                     if (playable != null) {
                         playingLink = playable
                     }
@@ -142,15 +154,52 @@ class SpidyViewModel : ViewModel() {
     }
 
     fun playLink(link: StreamLink) {
-        playingLink = link
+        if (SecurityGuard.isSafeUrl(link.url)) {
+            playingLink = link
+        } else {
+            errorMessage = "Security Shield blocked unsafe stream URL."
+        }
     }
 
     fun closePlayer() {
         playingLink = null
     }
 
+    fun runSafetyCheckAndHeal(): AndroidSafetyReport {
+        val (cleanItems, repairedItems) = SecurityGuard.sanitizeItems(items)
+        val (cleanLinks, blockedLinks) = SecurityGuard.sanitizeLinks(activeLinks)
+        items = cleanItems
+        activeLinks = cleanLinks
+        val safeProviders = providers.filter { SecurityGuard.isSafeUrl(it.baseUrl, requireHttps = true) }
+        val removedProviders = providers.size - safeProviders.size
+        if (removedProviders > 0 && safeProviders.isNotEmpty()) {
+            providers = safeProviders
+            if (activeProviderIndex >= safeProviders.size) {
+                activeProviderIndex = 0
+            }
+        }
+        val totalBlocked = blockedLinks + removedProviders
+        val report = AndroidSafetyReport(
+            healthy = repairedItems == 0 && totalBlocked == 0,
+            repairedCount = repairedItems,
+            blockedCount = totalBlocked,
+            summary = if (repairedItems == 0 && totalBlocked == 0) {
+                "All ${providers.size} providers, ${items.size} items, and ${activeLinks.size} stream links passed HTTPS & script safety checks."
+            } else {
+                "Auto-Healed $repairedItems item(s) and blocked $totalBlocked unsafe URL(s) or provider(s)."
+            },
+        )
+        safetyReport = report
+        return report
+    }
+
     fun addStremioAddon(manifestUrl: String) {
         if (manifestUrl.isBlank()) return
+        val normalized = manifestUrl.trim().replace("stremio://", "https://")
+        if (!SecurityGuard.isSafeUrl(normalized, requireHttps = true)) {
+            errorMessage = "Security Shield blocked addon: HTTPS URL required."
+            return
+        }
         viewModelScope.launch {
             loading = true
             errorMessage = null

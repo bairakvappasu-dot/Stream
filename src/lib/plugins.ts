@@ -1,5 +1,13 @@
 import { fetchWithProxy, px } from '@/lib/proxy';
 import { BUILTIN_PROVIDERS } from '@/lib/builtinProviders';
+import {
+  inspectUrlSafety,
+  quarantineAndDisablePlugin,
+  sanitizeExternalText,
+  sanitizeMediaItems,
+  sanitizeStreamLinks,
+  scanRemotePluginSource,
+} from '@/lib/securityGuard';
 import type {
   InstalledPlugin,
   MediaItem,
@@ -43,8 +51,13 @@ export async function loadPluginProvider(plugin: RepoPlugin): Promise<Provider> 
     return wrapProviderSafe(builtin);
   }
 
-  // 2. Gate on apiVersion <= 1 and strict jsDelivr URL form
+  // 2. Gate on apiVersion <= 1, strict jsDelivr URL form, and URL safety
   validatePluginForLoad(plugin);
+  const urlAudit = inspectUrlSafety(plugin.url, 'plugin');
+  if (!urlAudit.safe) {
+    await quarantineAndDisablePlugin(plugin.internalName, plugin.name, urlAudit.issue || 'Unsafe plugin URL');
+    throw new Error(`Security Shield blocked "${plugin.name}": ${urlAudit.issue}`);
+  }
 
   const cacheKey = `${plugin.internalName}@${plugin.version}:${plugin.url}`;
   const cached = pluginInstanceCache.get(cacheKey);
@@ -59,8 +72,16 @@ export async function loadPluginProvider(plugin: RepoPlugin): Promise<Provider> 
     g.__SPIDY_PX__ = px;
   }
 
-  // Verify plugin reachability via px() first as required, catching proxy failures cleanly
-  await fetchWithProxy(plugin.url, { method: 'GET' });
+  // Fetch plugin JS source via px() and statically scan for malware/XSS/miner patterns BEFORE import()
+  const sourceRes = await fetchWithProxy(plugin.url, { method: 'GET' });
+  const sourceText = await sourceRes.text();
+  const scan = scanRemotePluginSource(sourceText, plugin.name);
+  if (!scan.safe) {
+    await quarantineAndDisablePlugin(plugin.internalName, plugin.name, scan.findings.join('; '));
+    throw new Error(
+      `Security Shield quarantined "${plugin.name}" due to unsafe code: ${scan.findings.join(', ')}`
+    );
+  }
 
   try {
     const url = plugin.url;
@@ -117,7 +138,7 @@ export function wrapProviderSafe(instance: Provider, meta?: Partial<RepoPlugin>)
     async home(page: number): Promise<MediaItem[]> {
       try {
         const res = await instance.home(page);
-        return Array.isArray(res) ? res : [];
+        return Array.isArray(res) ? sanitizeMediaItems(res, name) : [];
       } catch (err) {
         throw err instanceof Error ? err : new Error(String(err));
       }
@@ -125,7 +146,7 @@ export function wrapProviderSafe(instance: Provider, meta?: Partial<RepoPlugin>)
     async search(q: string, page: number): Promise<MediaItem[]> {
       try {
         const res = await instance.search(q, page);
-        return Array.isArray(res) ? res : [];
+        return Array.isArray(res) ? sanitizeMediaItems(res, name) : [];
       } catch (err) {
         throw err instanceof Error ? err : new Error(String(err));
       }
@@ -134,9 +155,9 @@ export function wrapProviderSafe(instance: Provider, meta?: Partial<RepoPlugin>)
       try {
         const res = await instance.details(url);
         return {
-          title: res?.title || 'Untitled',
-          plot: res?.plot,
-          episodes: Array.isArray(res?.episodes) ? res.episodes : [],
+          title: sanitizeExternalText(res?.title).text || 'Untitled',
+          plot: res?.plot ? sanitizeExternalText(res.plot).text : undefined,
+          episodes: Array.isArray(res?.episodes) ? sanitizeMediaItems(res.episodes, name) : [],
         };
       } catch (err) {
         throw err instanceof Error ? err : new Error(String(err));
@@ -145,7 +166,7 @@ export function wrapProviderSafe(instance: Provider, meta?: Partial<RepoPlugin>)
     async links(url: string): Promise<StreamLink[]> {
       try {
         const res = await instance.links(url);
-        return Array.isArray(res) ? res : [];
+        return Array.isArray(res) ? sanitizeStreamLinks(res, name) : [];
       } catch (err) {
         throw err instanceof Error ? err : new Error(String(err));
       }

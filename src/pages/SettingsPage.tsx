@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, RefreshCw, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import {
   addRepoByUrl,
   getInstalledPlugins,
@@ -14,6 +14,14 @@ import {
 import { BUILTIN_PLUGIN_MANIFESTS } from '@/lib/builtinProviders';
 import { clearPluginCache, isValidJsDelivrPluginUrl } from '@/lib/plugins';
 import { DEFAULT_PROXY_URL } from '@/lib/proxy';
+import {
+  clearSecurityIncidents,
+  getQuarantinedPluginNames,
+  getSecurityIncidents,
+  runFullSafetyScanAndHeal,
+  type SafetyScanReport,
+  type SecurityIncident,
+} from '@/lib/securityGuard';
 import type { InstalledPlugin, RepoPlugin, StoredRepo } from '@/lib/types';
 import { ErrorBanner } from '@/components/PosterCard';
 
@@ -31,15 +39,38 @@ export const SettingsPage: React.FC<{
   const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
   const [pluginActionError, setPluginActionError] = useState<string | null>(null);
 
+  const [scanning, setScanning] = useState(false);
+  const [scanReport, setScanReport] = useState<SafetyScanReport | null>(null);
+  const [incidents, setIncidents] = useState<SecurityIncident[]>([]);
+  const [quarantined, setQuarantined] = useState<string[]>([]);
+
   const loadAll = async () => {
-    const [pUrl, repoList, pluginList] = await Promise.all([
+    const [pUrl, repoList, pluginList, incidentList, quarantinedList] = await Promise.all([
       loadProxyUrl(),
       getRepos(),
       getInstalledPlugins(),
+      getSecurityIncidents(),
+      getQuarantinedPluginNames(),
     ]);
     setProxyInput(pUrl);
     setRepos(repoList);
     setInstalled(pluginList);
+    setIncidents(incidentList);
+    setQuarantined(quarantinedList);
+  };
+
+  const handleRunSafetyScan = async () => {
+    if (scanning) return;
+    setScanning(true);
+    try {
+      const report = await runFullSafetyScanAndHeal(true);
+      setScanReport(report);
+      clearPluginCache();
+      await loadAll();
+      await onPluginsChanged();
+    } finally {
+      setScanning(false);
+    }
   };
 
   useEffect(() => {
@@ -146,6 +177,98 @@ export const SettingsPage: React.FC<{
 
   return (
     <div className="space-y-8 pb-10">
+      {/* 0. AI Security Shield & Auto-Heal */}
+      <section className="rounded-2xl border border-[#16A34A]/30 bg-[#121816] p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#16A34A]/15 text-[#22C55E]">
+              {scanReport?.overall === 'attention' || quarantined.length > 0 ? (
+                <ShieldAlert className="h-5 w-5 text-amber-400" />
+              ) : (
+                <ShieldCheck className="h-5 w-5" />
+              )}
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-white">
+                AI Security Shield &amp; Auto-Heal
+              </h2>
+              <p className="mt-0.5 text-xs text-neutral-400">
+                Scans remote JS plugins, repos, stream URLs, and local storage for malicious scripts or unsafe links and auto-quarantines/repairs issues.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={scanning}
+            onClick={() => void handleRunSafetyScan()}
+            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#16A34A] px-4 text-xs font-semibold text-white hover:bg-[#15803D] disabled:opacity-50 whitespace-nowrap"
+          >
+            <RefreshCw className={`h-4 w-4 ${scanning ? 'animate-spin' : ''}`} />
+            <span>{scanning ? 'Scanning & Healing...' : 'Run Safety Scan & Auto-Heal'}</span>
+          </button>
+        </div>
+
+        {scanReport && (
+          <div className="space-y-2 rounded-xl border border-white/10 bg-[#0B0F0E] p-3.5">
+            <p className="text-xs font-semibold text-white">
+              {scanReport.overall === 'clean'
+                ? 'All checks passed — no malicious scripts or unsafe links detected.'
+                : `Auto-Heal completed: ${scanReport.healedCount} repaired · ${scanReport.blockedCount} threat(s) quarantined.`}
+            </p>
+            <div className="divide-y divide-white/10">
+              {scanReport.checks.map((chk) => (
+                <div
+                  key={chk.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+                >
+                  <span className="font-medium text-neutral-200">{chk.label}</span>
+                  <span
+                    className={
+                      chk.status === 'blocked'
+                        ? 'text-red-300'
+                        : chk.status === 'healed'
+                          ? 'text-amber-300'
+                          : 'text-[#22C55E]'
+                    }
+                  >
+                    {chk.detail}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {incidents.length > 0 && (
+          <div className="space-y-2 rounded-xl border border-white/10 bg-[#0B0F0E] p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-neutral-300">
+                Recent Auto-Heal &amp; Quarantine Actions ({incidents.length})
+              </p>
+              <button
+                type="button"
+                onClick={async () => {
+                  await clearSecurityIncidents();
+                  await loadAll();
+                }}
+                className="text-xs text-neutral-400 hover:text-white"
+              >
+                Clear
+              </button>
+            </div>
+            <div className="space-y-1.5 max-h-40 overflow-y-auto">
+              {incidents.slice(0, 6).map((inc) => (
+                <div key={inc.id} className="text-[11px] text-neutral-400">
+                  <span className="font-semibold text-neutral-200">{inc.target}</span> — {inc.reason}{' '}
+                  <span className="text-[#22C55E]">({inc.actionTaken})</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* 1. CORS Proxy Setting */}
       <section className="rounded-2xl border border-white/10 bg-[#121816] p-5 space-y-3">
         <div>

@@ -1,5 +1,10 @@
 import { get, set } from 'idb-keyval';
 import { DEFAULT_PROXY_URL, fetchJsonWithProxy, setProxyBase } from '@/lib/proxy';
+import {
+  inspectUrlSafety,
+  releaseQuarantinedPlugin,
+  sanitizeExternalText,
+} from '@/lib/securityGuard';
 import type {
   HistoryEntry,
   InstalledPlugin,
@@ -218,12 +223,24 @@ async function resolveRepoPayload(raw: unknown, sourceUrl: string): Promise<Repo
 
 export async function addRepoByUrl(rawUrl: string): Promise<StoredRepo> {
   const parsedUrl = normalizeRepoInputUrl(rawUrl);
-  const rawJson = await fetchJsonWithProxy<unknown>(parsedUrl.toString());
-  const validated = await resolveRepoPayload(rawJson, parsedUrl.toString());
+  const urlSafety = inspectUrlSafety(parsedUrl.toString(), 'repo');
+  if (!urlSafety.safe) {
+    throw new Error(`Security Shield blocked repository: ${urlSafety.issue}`);
+  }
+  const rawJson = await fetchJsonWithProxy<unknown>(urlSafety.cleanUrl);
+  const validated = await resolveRepoPayload(rawJson, urlSafety.cleanUrl);
 
   const storedRepo: StoredRepo = {
     ...validated,
-    url: parsedUrl.toString(),
+    name: sanitizeExternalText(validated.name).text || 'Custom Extension Repo',
+    description: validated.description
+      ? sanitizeExternalText(validated.description).text
+      : undefined,
+    plugins: validated.plugins.map((p) => ({
+      ...p,
+      name: sanitizeExternalText(p.name).text || p.internalName,
+    })),
+    url: urlSafety.cleanUrl,
     addedAt: Date.now(),
   };
 
@@ -294,6 +311,9 @@ export async function setPluginEnabled(
   internalName: string,
   enabled: boolean
 ): Promise<InstalledPlugin[]> {
+  if (enabled) {
+    await releaseQuarantinedPlugin(internalName);
+  }
   const current = await getInstalledPlugins();
   const next = current.map((p) =>
     p.internalName === internalName ? { ...p, enabled: p.apiVersion <= 1 ? enabled : false } : p
