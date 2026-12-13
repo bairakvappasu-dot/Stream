@@ -12,7 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
-@Target(AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY, AnnotationTarget.TYPE)
+@Target(AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY, AnnotationTarget.TYPE, AnnotationTarget.VALUE_PARAMETER)
 annotation class WorkerThread
 
 val workerDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -27,7 +27,7 @@ fun runOnMainThreadNative(@MainThread work: () -> Unit) {
 }
 
 class AtomicMutableList<T>(
-    private val backing: MutableList<T> = mutableListOf()
+    @PublishedApi internal val backing: MutableList<T> = mutableListOf()
 ) : MutableList<T> by backing {
     inline fun <R> withLock(block: (MutableList<T>) -> R): R = synchronized(this) {
         block(backing)
