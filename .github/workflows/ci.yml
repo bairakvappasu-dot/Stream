@@ -13,7 +13,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-          cache: npm
       - run: npm install
       - run: npm run lint
       - run: npm run build
@@ -24,18 +23,23 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Ensure debug keystore and env exist
+      - name: Accept Android SDK Licenses & Install SDK 36
+        run: |
+          SDK_MANAGER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDK_MANAGER" ]; then
+            yes | "$SDK_MANAGER" --licenses > /dev/null || true
+            "$SDK_MANAGER" "platforms;android-36" "build-tools;36.0.0" > /dev/null || true
+          fi
+
+      - name: Ensure debug keystore exists
         run: |
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
-          if [ ! -f .env ] && [ -f .env.example ]; then
-            cp .env.example .env
           fi
 
       - name: Set up Gradle 9.3.1
@@ -45,7 +49,7 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          gradle assembleDebug --no-daemon --stacktrace
+          gradle assembleDebug --no-daemon --no-configuration-cache --console=plain --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk SPIDY-STREAM-debug.apk
 
       - name: Upload SPIDY STREAM APK Artifact
@@ -56,4 +60,4 @@ jobs:
           retention-days: 30
 
       - name: Run Android Unit Tests
-        run: gradle testDebugUnitTest --no-daemon
+        run: gradle testDebugUnitTest --no-daemon --no-configuration-cache --console=plain
