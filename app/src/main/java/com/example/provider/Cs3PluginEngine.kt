@@ -1,5 +1,5 @@
 package com.example.provider
-
+import com.lagradost.cloudstream3.CommonActivity
 import android.content.Context
 import android.content.res.AssetManager
 import android.content.res.Resources
@@ -143,7 +143,7 @@ class Cs3PluginEngine(context: Context) {
 
         val beforeSnapshot = APIHolder.allProviders.withLock { it.toSet() }
         if (instance is Plugin) {
-            instance.load(appContext)
+             instance.load(CommonActivity.activity ?: appContext)
         } else {
             instance.load()
         }
