@@ -1,5 +1,5 @@
 package com.example
-
+import androidx.appcompat.app.AppCompatActivity
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -132,7 +132,7 @@ private val EmeraldBright = Color(0xFF22C55E)
 private val MutedText = Color(0xFF9CA3AF)
 private val ErrorRed = Color(0xFFF87171)
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CommonActivity.activity = this
