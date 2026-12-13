@@ -1,7 +1,9 @@
 @file:Suppress("unused", "DEPRECATION")
 
 package com.lagradost.cloudstream3
-
+import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.databind.json.JsonMapper
+import com.fasterxml.jackson.module.kotlin.kotlinModule
 import android.util.Base64
 import com.fasterxml.jackson.annotation.JsonAutoDetect
 import com.fasterxml.jackson.annotation.JsonProperty
@@ -22,7 +24,10 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
-
+val mapper: JsonMapper = JsonMapper.builder()
+    .addModule(kotlinModule())
+    .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+    .build()
 interface IDownloadableMinimum {
     val url: String
     val referer: String
