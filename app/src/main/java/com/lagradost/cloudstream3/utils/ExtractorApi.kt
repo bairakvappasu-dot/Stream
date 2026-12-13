@@ -11,7 +11,7 @@ import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.utils.Coroutines.atomicListOf
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import okhttp3.Request
@@ -59,8 +59,10 @@ val INFER_TYPE: ExtractorLinkType? = null
 
 val CLEARKEY_UUID: UUID =
     UUID(-0x1d8e62a7567a4c37L, 0x781AB030AF78D30EL)
+
 val WIDEVINE_UUID: UUID =
     UUID(-0x121074568629b532L, -0x5c37d8232ae2de13L)
+
 val PLAYREADY_UUID: UUID =
     UUID(-0x65fb0f8667bfbd7aL, -0x546d19a41f77a06bL)
 
@@ -104,6 +106,10 @@ open class ExtractorLink(
         type = type ?: inferTypeFromUrl(url),
     )
 
+    /**
+     * Legacy plugin constructor. Keep this overload for existing plugins
+     * that pass isM3u8 as a Boolean.
+     */
     constructor(
         source: String,
         name: String,
@@ -114,17 +120,19 @@ open class ExtractorLink(
         headers: Map<String, String> = mapOf(),
         extractorData: String? = null,
     ) : this(
-        source,
-        name,
-        url,
-        referer,
-        quality,
-        isM3u8,
-        headers,
-        extractorData,
-        false,
+        source = source,
+        name = name,
+        url = url,
+        referer = referer,
+        quality = quality,
+        headers = headers,
+        extractorData = extractorData,
+        type = if (isM3u8) ExtractorLinkType.M3U8 else inferTypeFromUrl(url),
     )
 
+    /**
+     * Legacy constructor supporting both HLS and DASH flags.
+     */
     constructor(
         source: String,
         name: String,
@@ -204,15 +212,15 @@ open class DrmExtractorLink(
     open var licenseUrl: String? = null,
     override var audioTracks: List<AudioFile> = emptyList(),
 ) : ExtractorLink(
-    source,
-    name,
-    url,
-    referer,
-    quality,
-    headers,
-    extractorData,
-    type,
-    audioTracks,
+    source = source,
+    name = name,
+    url = url,
+    referer = referer,
+    quality = quality,
+    headers = headers,
+    extractorData = extractorData,
+    type = type,
+    audioTracks = audioTracks,
 )
 
 suspend fun newExtractorLink(
@@ -272,7 +280,9 @@ val schemaStripRegex = Regex(
 fun getQualityFromName(qualityName: String?): Int {
     if (qualityName == null) return Qualities.Unknown.value
 
-    val normalized = qualityName.lowercase().replace("p", "").trim()
+    val normalized = qualityName.lowercase()
+        .replace("p", "")
+        .trim()
 
     return when (normalized) {
         "4k", "uhd" -> Qualities.P2160.value
@@ -285,7 +295,8 @@ private val packedRegex = Regex(
     RegexOption.DOT_MATCHES_ALL,
 )
 
-fun getPacked(string: String): String? = packedRegex.find(string)?.value
+fun getPacked(string: String): String? =
+    packedRegex.find(string)?.value
 
 fun getAndUnpack(string: String): String {
     val packedText = getPacked(string) ?: return string
@@ -296,15 +307,19 @@ fun httpsify(url: String): String =
     if (url.startsWith("//")) "https:$url" else url
 
 fun ExtractorApi.fixUrl(url: String): String {
-    if (url.startsWith("http") || url.startsWith("{\"")) return url
+    if (url.startsWith("http", ignoreCase = true) || url.startsWith("{\"")) {
+        return url
+    }
+
     if (url.isEmpty()) return ""
     if (url.startsWith("//")) return "https:$url"
     if (url.startsWith("/")) return mainUrl.trimEnd('/') + url
+
     return "${mainUrl.trimEnd('/')}/$url"
 }
 
 suspend fun unshortenLinkSafe(url: String): String {
-    return runCatching {
+    return try {
         val request = Request.Builder()
             .url(url)
             .head()
@@ -313,12 +328,17 @@ suspend fun unshortenLinkSafe(url: String): String {
         app.baseClient.newCall(request).execute().use { response ->
             response.request.url.toString()
         }
-    }.getOrDefault(url)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        url
+    }
 }
 
 suspend fun getPostForm(requestUrl: String, html: String): String? {
     val document = Jsoup.parse(html)
     val inputs = document.select("form > input, Form > input")
+
     if (inputs.size < 4) return null
 
     var op: String? = null
@@ -328,6 +348,7 @@ suspend fun getPostForm(requestUrl: String, html: String): String? {
 
     for (input in inputs) {
         val value = input.attr("value")
+
         when (input.attr("name")) {
             "op" -> op = value
             "id" -> id = value
@@ -336,7 +357,9 @@ suspend fun getPostForm(requestUrl: String, html: String): String? {
         }
     }
 
-    if (op == null || id == null || mode == null || hash == null) return null
+    if (op == null || id == null || mode == null || hash == null) {
+        return null
+    }
 
     delay(1500)
 
@@ -425,23 +448,26 @@ open class GenericEmbedExtractor(
             return
         }
 
-        val response = app.get(url, referer = referer ?: mainUrl).text
+        val response = app.get(
+            trimmedUrl,
+            referer = referer ?: mainUrl,
+        ).text
+
         val unpacked = buildString {
             append(response)
             append('\n')
             append(getAndUnpack(response))
         }
 
-        val foundUrls = streamRegex.findAll(unpacked)
+        val streams = streamRegex.findAll(unpacked)
             .map { it.groupValues[1].replace("\\/", "/") }
             .distinct()
             .take(8)
-            .toList()
 
-        for (streamUrl in foundUrls) {
+        for (streamUrl in streams) {
             callback(
                 newExtractorLink(name, name, streamUrl) {
-                    this.referer = url
+                    this.referer = trimmedUrl
                     this.quality = Qualities.P720.value
                 }
             )
@@ -449,12 +475,11 @@ open class GenericEmbedExtractor(
     }
 }
 
-private fun isDirectStreamUrl(url: String): Boolean {
-    return Regex(
+private fun isDirectStreamUrl(url: String): Boolean =
+    Regex(
         """\.(m3u8|mp4|mpd)(?:$|[?#])""",
         RegexOption.IGNORE_CASE,
     ).containsMatchIn(url)
-}
 
 val extractorApis: AtomicMutableList<ExtractorApi> = atomicListOf(
     GenericEmbedExtractor("StreamWish", "https://streamwish.to"),
@@ -497,7 +522,7 @@ suspend fun loadExtractor(
     subtitleCallback: (SubtitleFile) -> Unit,
     callback: (ExtractorLink) -> Unit,
 ): Boolean {
-    coroutineScope { ensureActive() }
+    currentCoroutineContext().ensureActive()
 
     val currentUrl = httpsify(url.trim())
     if (currentUrl.isBlank()) return false
@@ -514,56 +539,62 @@ suspend fun loadExtractor(
     val compareUrl = currentUrl.lowercase().replace(schemaStripRegex, "")
     val snapshot = extractorApis.withLock { it.toList() }
 
+    // Try exact host matches first. Reverse order preserves the existing
+    // behavior for plugins appended later.
     for (index in snapshot.lastIndex downTo 0) {
         val extractor = snapshot[index]
         val base = extractor.mainUrl.lowercase().replace(schemaStripRegex, "")
 
-        if (base.isNotBlank() && compareUrl.startsWith(base)) {
-            var emitted = false
+        if (base.isBlank() || !compareUrl.startsWith(base)) continue
 
-            try {
-                extractor.getUrl(currentUrl, referer, subtitleCallback) { link ->
-                    if (link.url.isNotBlank()) {
-                        emitted = true
-                        callback(link)
-                    }
+        var emitted = false
+
+        try {
+            extractor.getUrl(currentUrl, referer, subtitleCallback) { link ->
+                if (link.url.isNotBlank()) {
+                    emitted = true
+                    callback(link)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logError(e)
             }
-
-            if (emitted) return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError(e)
         }
+
+        if (emitted) return true
     }
 
+    // Fuzzy matching for extractor hosts that do not exactly match.
     for (index in snapshot.lastIndex downTo 0) {
         val extractor = snapshot[index]
 
         if (
-            extractor.mainUrl.length > 8 &&
-            Levenshtein.partialRatio(extractor.mainUrl, currentUrl) > 80
+            extractor.mainUrl.length <= 8 ||
+            Levenshtein.partialRatio(extractor.mainUrl, currentUrl) <= 80
         ) {
-            var emitted = false
-
-            try {
-                extractor.getUrl(currentUrl, referer, subtitleCallback) { link ->
-                    if (link.url.isNotBlank()) {
-                        emitted = true
-                        callback(link)
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logError(e)
-            }
-
-            if (emitted) return true
+            continue
         }
+
+        var emitted = false
+
+        try {
+            extractor.getUrl(currentUrl, referer, subtitleCallback) { link ->
+                if (link.url.isNotBlank()) {
+                    emitted = true
+                    callback(link)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError(e)
+        }
+
+        if (emitted) return true
     }
 
+    // Last-resort resolver for generic iframe/embed pages.
     var fallbackEmitted = false
 
     try {
