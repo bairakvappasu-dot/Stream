@@ -68,7 +68,6 @@ android {
 }
 
 dependencies {
-  implementation("androidx.appcompat:appcompat:1.7.1")
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.compose.material.icons.core)
@@ -92,6 +91,8 @@ dependencies {
   implementation(libs.media3.exoplayer.hls)
   implementation(libs.media3.datasource.okhttp)
   implementation(libs.media3.ui)
+  implementation(libs.androidx.appcompat)
+  implementation(libs.material)
 
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

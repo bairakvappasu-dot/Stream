@@ -47,6 +47,12 @@ data class MediaDetails(
     val providerName: String = "",
 )
 
+data class SubtitleItem(
+    val lang: String,
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+)
+
 data class StreamLink(
     val name: String,
     val url: String,
@@ -54,6 +60,10 @@ data class StreamLink(
     val type: String = "mp4",
     val headers: Map<String, String> = emptyMap(),
     val source: String = "",
+    val subtitles: List<SubtitleItem> = emptyList(),
+    val drmKid: String? = null,
+    val drmKey: String? = null,
+    val drmLicenseUrl: String? = null,
 )
 
 data class RepoPluginEntry(

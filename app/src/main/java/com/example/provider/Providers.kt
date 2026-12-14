@@ -20,9 +20,10 @@ internal object HttpHelper {
 
     suspend fun getString(url: String): String =
         withContext(Dispatchers.IO) {
+            val encodedUrl = url.trim().replace(" ", "%20")
             val req =
                 Request.Builder()
-                    .url(url)
+                    .url(encodedUrl)
                     .header(
                         "User-Agent",
                         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -30,7 +31,7 @@ internal object HttpHelper {
                     .build()
             client.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) {
-                    throw IllegalStateException("HTTP ${res.code} for $url")
+                    throw IllegalStateException("HTTP ${res.code} for $encodedUrl")
                 }
                 res.body?.string() ?: ""
             }
@@ -38,9 +39,10 @@ internal object HttpHelper {
 
     suspend fun downloadBytes(url: String): ByteArray =
         withContext(Dispatchers.IO) {
+            val encodedUrl = url.trim().replace(" ", "%20")
             val req =
                 Request.Builder()
-                    .url(url)
+                    .url(encodedUrl)
                     .header(
                         "User-Agent",
                         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -48,9 +50,9 @@ internal object HttpHelper {
                     .build()
             client.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) {
-                    throw IllegalStateException("HTTP ${res.code} downloading $url")
+                    throw IllegalStateException("HTTP ${res.code} downloading $encodedUrl")
                 }
-                res.body?.bytes() ?: throw IllegalStateException("Empty response from $url")
+                res.body?.bytes() ?: throw IllegalStateException("Empty response from $encodedUrl")
             }
         }
 }

@@ -267,14 +267,17 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
             runCatching {
                 val d = prov.details(item.url)
                 val initialLinkTarget = d.dataUrl
+                var linkErr: Throwable? = null
                 val links = if (!initialLinkTarget.isNullOrBlank()) {
-                    runCatching { prov.links(initialLinkTarget) }.getOrDefault(emptyList())
+                    runCatching { prov.links(initialLinkTarget) }
+                        .onFailure { linkErr = it }
+                        .getOrDefault(emptyList())
                 } else {
                     emptyList()
                 }
-                d to links
+                Triple(d, links, linkErr)
             }
-                .onSuccess { (details, links) ->
+                .onSuccess { (details, links, linkErr) ->
                     val (safeLinks, _) = SecurityGuard.sanitizeLinks(links)
                     activeDetails = details.copy(
                         title = SecurityGuard.sanitizeText(details.title).ifBlank { item.title },
@@ -285,12 +288,20 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
                         providerName = prov.name,
                     )
                     activeLinks = safeLinks
+                    if (safeLinks.isEmpty() && linkErr != null) {
+                        errorMessage = "${prov.name}: ${linkErr.message ?: linkErr.javaClass.simpleName}"
+                    }
                 }
                 .onFailure { err ->
                     errorMessage = err.message ?: "Failed to load details from ${prov.name}"
                 }
             loading = false
         }
+    }
+
+    fun retryLoadLinks() {
+        val target = activeDetails?.dataUrl ?: activeDetails?.episodes?.firstOrNull()?.url ?: return
+        loadEpisodeLinks(target, autoPlayFirst = false)
     }
 
     fun closeDetails() {
@@ -309,7 +320,7 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
                     val (safeLinks, _) = SecurityGuard.sanitizeLinks(rawLinks)
                     activeLinks = safeLinks
                     if (safeLinks.isEmpty()) {
-                        errorMessage = "${prov.name} returned no stream links for this episode."
+                        errorMessage = "${prov.name} returned no stream links for this item."
                     } else if (autoPlayFirst) {
                         val direct = safeLinks.firstOrNull { it.type != "youtube" } ?: safeLinks.first()
                         if (direct.type != "youtube") {
@@ -318,7 +329,7 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 .onFailure { err ->
-                    errorMessage = err.message ?: "Failed to resolve stream links"
+                    errorMessage = "${prov.name}: ${err.message ?: err.javaClass.simpleName}"
                 }
             loading = false
         }

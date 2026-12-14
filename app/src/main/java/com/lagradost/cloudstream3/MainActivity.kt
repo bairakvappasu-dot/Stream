@@ -1,13 +1,10 @@
 package com.lagradost.cloudstream3
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.lagradost.cloudstream3.network.CloudflareKiller
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
 import com.lagradost.nicehttp.Requests
 import com.lagradost.nicehttp.ResponseParser
-import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
@@ -26,14 +23,6 @@ annotation class UnsafeSSL
 const val USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-val json: Json = Json {
-    ignoreUnknownKeys = true
-    isLenient = true
-    coerceInputValues = true
-    encodeDefaults = true
-}
-
-
 private val jsonResponseParser = object : ResponseParser {
     override fun <T : Any> parse(text: String, kClass: KClass<T>): T {
         return parseJson(text, kClass)
@@ -42,7 +31,7 @@ private val jsonResponseParser = object : ResponseParser {
     override fun <T : Any> parseSafe(text: String, kClass: KClass<T>): T? {
         return try {
             parse(text, kClass)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -58,6 +47,7 @@ private fun buildOkHttpClient(insecure: Boolean): OkHttpClient {
         .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        .addInterceptor(CloudflareKiller())
 
     if (insecure) {
         runCatching {

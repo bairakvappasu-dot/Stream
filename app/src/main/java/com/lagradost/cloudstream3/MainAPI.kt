@@ -1,12 +1,13 @@
 @file:Suppress("unused", "DEPRECATION")
 
 package com.lagradost.cloudstream3
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.json.JsonMapper
-import com.fasterxml.jackson.module.kotlin.kotlinModule
+
 import android.util.Base64
 import com.fasterxml.jackson.annotation.JsonAutoDetect
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.databind.json.JsonMapper
+import com.fasterxml.jackson.module.kotlin.kotlinModule
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
@@ -17,6 +18,7 @@ import com.lagradost.cloudstream3.utils.Coroutines.atomicListOf
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.SubtitleHelper.fromCodeToLangTagIETF
 import com.lagradost.cloudstream3.utils.SubtitleHelper.fromLanguageToTagIETF
+import kotlinx.serialization.json.Json
 import java.net.URI
 import java.net.URLDecoder
 import java.text.SimpleDateFormat
@@ -24,11 +26,20 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
+
+val json: Json = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+    coerceInputValues = true
+    encodeDefaults = true
+}
+
 val mapper: JsonMapper = JsonMapper.builder()
     .addModule(kotlinModule())
     .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
     .configure(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY, true)
     .build()
+
 interface IDownloadableMinimum {
     val url: String
     val referer: String
@@ -40,6 +51,9 @@ class ErrorLoadingException(message: String? = null) : Exception(message)
 object APIHolder {
     private const val TAG = "APIHolder"
     var allProviders = atomicListOf<MainAPI>()
+
+    val unixTime: Long
+        get() = System.currentTimeMillis() / 1000L
 
     fun initAll() {
         allProviders.withLock { list ->
@@ -682,11 +696,11 @@ interface LoadResponse {
 }
 
 fun LoadResponse?.isEpisodeBased(): Boolean {
-        return this is EpisodeResponse || this?.type?.isEpisodeBased() == true
+    return this is EpisodeResponse || this?.type.isEpisodeBased()
 }
 
 fun LoadResponse?.isAnimeBased(): Boolean {
-        return this is AnimeLoadResponse || this?.type?.isAnimeOp() == true
+    return this is AnimeLoadResponse || this?.type.isAnimeOp()
 }
 
 interface EpisodeResponse {

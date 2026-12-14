@@ -19,9 +19,17 @@ class ExampleUnitTest {
     @Test
     fun securityGuard_validatesSafeHttpsAndRejectsDangerousSchemes() {
         assertTrue(SecurityGuard.isSafeUrl("https://raw.githubusercontent.com/example/CNC.json", requireHttps = true))
+        assertTrue(SecurityGuard.isSafeUrl("https://raw.githubusercontent.com/example/CNC Verse.cs3", requireHttps = true))
         assertFalse(SecurityGuard.isSafeUrl("http://example.com/CNC.json", requireHttps = true))
         assertFalse(SecurityGuard.isSafeUrl("javascript:alert(1)", requireHttps = false))
         assertFalse(SecurityGuard.isSafeUrl("https://example.com/payload.apk", requireHttps = true))
+    }
+
+    @Test
+    fun securityGuard_allowsOpaqueCloudStreamIdentifiers() {
+        assertTrue(SecurityGuard.isSafeMediaIdentifier("""{"id":12345,"type":"movie"}"""))
+        assertTrue(SecurityGuard.isSafeMediaIdentifier("/movie/leo-2023"))
+        assertFalse(SecurityGuard.isSafeMediaIdentifier("javascript:alert(1)"))
     }
 
     @Test

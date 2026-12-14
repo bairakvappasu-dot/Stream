@@ -13,13 +13,20 @@ object SecurityGuard {
     private val scriptTags = Regex("<(script|iframe)[^>]*>[\\s\\S]*?</\\1>|<[^>]+>", RegexOption.IGNORE_CASE)
 
     fun isSafeUrl(url: String?, requireHttps: Boolean = false): Boolean {
-        val clean = url?.trim().orEmpty()
+        val clean = url?.trim()?.replace(" ", "%20").orEmpty()
         if (clean.isEmpty()) return false
         if (dangerousScheme.containsMatchIn(clean)) return false
         if (dangerousExt.containsMatchIn(clean)) return false
         val lower = clean.lowercase()
         if (requireHttps) return lower.startsWith("https://")
         return lower.startsWith("https://") || lower.startsWith("http://")
+    }
+
+    fun isSafeMediaIdentifier(url: String?): Boolean {
+        val clean = url?.trim().orEmpty()
+        if (clean.isEmpty()) return false
+        if (dangerousScheme.containsMatchIn(clean)) return false
+        return true
     }
 
     fun sanitizeText(raw: String?): String {
@@ -35,7 +42,7 @@ object SecurityGuard {
         var repaired = 0
         val out = mutableListOf<MediaItem>()
         for (item in items) {
-            if (!isSafeUrl(item.url)) {
+            if (!isSafeMediaIdentifier(item.url)) {
                 repaired++
                 continue
             }

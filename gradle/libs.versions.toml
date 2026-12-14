@@ -45,6 +45,8 @@ nicehttp = "0.4.18"
 jsoup = "1.22.1"
 jacksonModuleKotlin = "2.13.1"
 kotlinxSerializationJson = "1.7.3"
+appcompat = "1.7.1"
+material = "1.12.0"
 
 
 [libraries]
@@ -107,6 +109,8 @@ nicehttp = { group = "com.github.Blatzar", name = "NiceHttp", version.ref = "nic
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
 jackson-module-kotlin = { group = "com.fasterxml.jackson.module", name = "jackson-module-kotlin", version.ref = "jacksonModuleKotlin" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
+androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 
 
 [plugins]

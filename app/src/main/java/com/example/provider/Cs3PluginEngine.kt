@@ -14,12 +14,15 @@ import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TorrentLoadResponse
+import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.plugins.BasePlugin
 import com.lagradost.cloudstream3.plugins.Plugin
+import com.lagradost.cloudstream3.utils.DrmExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
+import com.lagradost.cloudstream3.utils.loadExtractor
 import dalvik.system.DexClassLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -128,17 +131,18 @@ class Cs3PluginEngine(context: Context) {
 
         instance.filename = file.absolutePath
         if (requiresResources && instance is Plugin) {
-            runCatching {
+            val loadedRes = runCatching {
                 val assets = AssetManager::class.java.getDeclaredConstructor().newInstance()
                 val addAssetPath = AssetManager::class.java.getMethod("addAssetPath", String::class.java)
                 addAssetPath.invoke(assets, file.absolutePath)
                 @Suppress("DEPRECATION")
-                instance.resources = Resources(
+                Resources(
                     assets,
                     appContext.resources.displayMetrics,
                     appContext.resources.configuration,
                 )
-            }
+            }.getOrNull()
+            instance.resources = loadedRes ?: appContext.resources
         }
 
         val beforeSnapshot = APIHolder.allProviders.withLock { it.toSet() }
@@ -231,14 +235,16 @@ class CloudStreamProviderAdapter(
 
         if (pages.isEmpty()) return@withContext emptyList()
 
+        var firstFailure: Throwable? = null
         val responses = if (api.sequentialMainPage) {
             val out = mutableListOf<Pair<String, List<MediaItem>>>()
             for (mp in pages) {
                 if (api.sequentialMainPageDelay > 0L) delay(api.sequentialMainPageDelay)
-                runCatching {
+                val res = runCatching {
                     val req = MainPageRequest(mp.name, mp.data, mp.horizontalImages)
                     api.getMainPage(page.coerceAtLeast(1), req)
-                }.getOrNull()?.items?.forEach { list ->
+                }.onFailure { if (firstFailure == null) firstFailure = it }.getOrNull()
+                res?.items?.forEach { list ->
                     val mapped = list.list.map { toMediaItem(it) }
                     if (mapped.isNotEmpty()) {
                         out.add((list.name.ifBlank { mp.name }.ifBlank { name }) to mapped)
@@ -258,10 +264,14 @@ class CloudStreamProviderAdapter(
                                 if (mapped.isEmpty()) null
                                 else (list.name.ifBlank { mp.name }.ifBlank { name }) to mapped
                             }
-                        }.getOrDefault(emptyList())
+                        }.onFailure { if (firstFailure == null) firstFailure = it }.getOrDefault(emptyList())
                     }
                 }.awaitAll().flatten()
             }
+        }
+
+        if (responses.isEmpty() && firstFailure != null) {
+            throw firstFailure!!
         }
 
         responses.map { (sectionTitle, items) ->
@@ -304,7 +314,7 @@ class CloudStreamProviderAdapter(
 
         when (loaded) {
             is MovieLoadResponse -> {
-                dataUrl = loaded.dataUrl.takeIf { it.isNotBlank() }
+                dataUrl = loaded.dataUrl.ifBlank { loaded.url }.takeIf { it.isNotBlank() }
                 if (dataUrl != null) {
                     episodes.add(
                         EpisodeItem(
@@ -319,7 +329,7 @@ class CloudStreamProviderAdapter(
                 }
             }
             is LiveStreamLoadResponse -> {
-                dataUrl = loaded.dataUrl.takeIf { it.isNotBlank() }
+                dataUrl = loaded.dataUrl.ifBlank { loaded.url }.takeIf { it.isNotBlank() }
                 if (dataUrl != null) {
                     episodes.add(
                         EpisodeItem(
@@ -384,12 +394,43 @@ class CloudStreamProviderAdapter(
     override suspend fun links(url: String): List<StreamLink> = withContext(Dispatchers.IO) {
         if (url.isBlank()) return@withContext emptyList()
         val collected = Collections.synchronizedList(mutableListOf<ExtractorLink>())
-        api.loadLinks(
-            data = url,
-            isCasting = false,
-            subtitleCallback = {},
-            callback = { link -> collected.add(link) },
-        )
+        val subtitles = Collections.synchronizedList(mutableListOf<SubtitleFile>())
+
+        val loadError = runCatching {
+            api.loadLinks(
+                data = url,
+                isCasting = false,
+                subtitleCallback = { sub -> subtitles.add(sub) },
+                callback = { link -> collected.add(link) },
+            )
+        }.exceptionOrNull()
+
+        if (collected.isEmpty() && (url.startsWith("http://", true) || url.startsWith("https://", true))) {
+            runCatching {
+                loadExtractor(
+                    url = url,
+                    referer = baseUrl,
+                    subtitleCallback = { sub -> subtitles.add(sub) },
+                    callback = { link -> collected.add(link) },
+                )
+            }
+        }
+
+        if (collected.isEmpty() && loadError != null) {
+            throw loadError
+        }
+
+        val mappedSubs = subtitles
+            .filter { it.url.startsWith("http", true) }
+            .distinctBy { it.url }
+            .map { sub ->
+                SubtitleItem(
+                    lang = sub.lang.ifBlank { "Subtitle" },
+                    url = sub.url,
+                    headers = sub.headers.orEmpty(),
+                )
+            }
+
         collected
             .sortedByDescending { it.quality }
             .distinctBy { it.url }
@@ -400,6 +441,7 @@ class CloudStreamProviderAdapter(
                     link.type == ExtractorLinkType.DASH || link.url.contains(".mpd", true) -> "dash"
                     else -> "mp4"
                 }
+                val drm = link as? DrmExtractorLink
                 StreamLink(
                     name = link.name.ifBlank { link.source }.ifBlank { name },
                     url = link.url,
@@ -407,6 +449,10 @@ class CloudStreamProviderAdapter(
                     type = streamType,
                     headers = link.getAllHeaders(),
                     source = link.source.ifBlank { name },
+                    subtitles = mappedSubs,
+                    drmKid = drm?.kid,
+                    drmKey = drm?.key,
+                    drmLicenseUrl = drm?.licenseUrl,
                 )
             }
     }

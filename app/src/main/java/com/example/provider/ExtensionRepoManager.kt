@@ -158,10 +158,12 @@ object ExtensionRepoManager {
     }
 
     private fun resolveRelativeUrl(baseUrl: String, target: String): String {
-        if (target.startsWith("https://", true) || target.startsWith("http://", true)) {
-            return target
+        val cleanTarget = target.trim().replace(" ", "%20")
+        if (cleanTarget.startsWith("https://", true) || cleanTarget.startsWith("http://", true)) {
+            return cleanTarget
         }
-        return runCatching { URI(baseUrl).resolve(target).toString() }.getOrDefault(target)
+        return runCatching { URI(baseUrl.replace(" ", "%20")).resolve(cleanTarget).toString() }
+            .getOrDefault(cleanTarget)
     }
 
     private fun jsonArrayStrings(arr: JSONArray?): List<String> {

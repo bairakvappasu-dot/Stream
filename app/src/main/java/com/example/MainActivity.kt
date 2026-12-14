@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -192,6 +191,7 @@ fun SpidyStreamAndroidApp(vm: SpidyViewModel = viewModel()) {
             onToggleWatchlist = { vm.toggleWatchlist(details) },
             onBack = { vm.closeDetails() },
             onSelectEpisode = { epUrl -> vm.loadEpisodeLinks(epUrl, autoPlayFirst = true) },
+            onRetryLinks = { vm.retryLoadLinks() },
             onPlay = { link ->
                 if (link.type == "youtube") {
                     runCatching {
@@ -1165,6 +1165,7 @@ private fun MediaDetailsScreen(
     onToggleWatchlist: () -> Unit,
     onBack: () -> Unit,
     onSelectEpisode: (String) -> Unit,
+    onRetryLinks: () -> Unit,
     onPlay: (StreamLink) -> Unit,
 ) {
     val seasons = remember(details.episodes) {
@@ -1262,12 +1263,19 @@ private fun MediaDetailsScreen(
                 }
             } else if (links.isEmpty()) {
                 item {
-                    val hint = if (details.episodes.isNotEmpty()) {
-                        "Tap Play on any episode or movie source below to extract stream links."
-                    } else {
-                        "No stream links returned for this item."
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val hint = if (details.episodes.isNotEmpty()) {
+                            "Tap an episode below or retry stream extraction."
+                        } else {
+                            "No stream links found yet."
+                        }
+                        Text(hint, color = MutedText, fontSize = 12.sp)
+                        if (details.dataUrl != null || details.episodes.isNotEmpty()) {
+                            OutlinedButton(onClick = onRetryLinks) {
+                                Text("Retry Extract Streams", color = EmeraldBright, fontSize = 12.sp)
+                            }
+                        }
                     }
-                    Text(hint, color = MutedText, fontSize = 12.sp)
                 }
             } else {
                 items(links) { link ->
@@ -1389,6 +1397,25 @@ private fun ExoPlayerScreen(
                         builder.setMimeType(MimeTypes.APPLICATION_M3U8)
                     currentLink.type == "dash" || currentLink.url.contains(".mpd", true) ->
                         builder.setMimeType(MimeTypes.APPLICATION_MPD)
+                }
+                if (currentLink.subtitles.isNotEmpty()) {
+                    val subConfigs = currentLink.subtitles.map { sub ->
+                        val mime = if (sub.url.contains(".srt", true)) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT
+                        Media3MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
+                            .setMimeType(mime)
+                            .setLanguage(sub.lang)
+                            .setLabel(sub.lang)
+                            .build()
+                    }
+                    builder.setSubtitleConfigurations(subConfigs)
+                }
+                if (!currentLink.drmLicenseUrl.isNullOrBlank()) {
+                    builder.setDrmConfiguration(
+                        Media3MediaItem.DrmConfiguration.Builder(androidx.media3.common.C.WIDEVINE_UUID)
+                            .setLicenseUri(currentLink.drmLicenseUrl)
+                            .setLicenseRequestHeaders(mergedHeaders)
+                            .build()
+                    )
                 }
                 setMediaItem(builder.build())
                 playWhenReady = true
