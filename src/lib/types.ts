@@ -4,11 +4,20 @@ export interface MediaItem {
   poster?: string;
 }
 
+export interface SubtitleTrack {
+  lang: string;
+  url: string;
+  label?: string;
+}
+
 export interface StreamLink {
   url: string;
   quality?: string;
+  name?: string;
+  source?: string;
   headers?: Record<string, string>;
   isHls?: boolean;
+  subtitles?: SubtitleTrack[];
 }
 
 export interface Provider {

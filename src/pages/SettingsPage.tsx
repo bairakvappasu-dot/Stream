@@ -1,16 +1,39 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, RefreshCw, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  Check,
+  Database,
+  Plus,
+  Puzzle,
+  RefreshCw,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  Sliders,
+  Trash2,
+} from 'lucide-react';
 import {
   addRepoByUrl,
+  clearContentCache,
+  clearHistory,
+  clearWatchlist,
   getInstalledPlugins,
   getRepos,
   installPlugin,
   loadProxyUrl,
   removeRepoByUrl,
+  resetAppSettings,
+  saveAppSettings,
   saveProxyUrl,
   setPluginEnabled,
   uninstallPlugin,
 } from '@/lib/db';
+import {
+  PLAYBACK_SPEEDS,
+  SEEK_STEPS,
+  type AppSettings,
+  type AspectMode,
+  type PreferredQuality,
+} from '@/lib/playerPreferences';
 import { clearPluginCache, isValidJsDelivrPluginUrl } from '@/lib/plugins';
 import { DEFAULT_PROXY_URL } from '@/lib/proxy';
 import {
@@ -24,9 +47,16 @@ import {
 import type { InstalledPlugin, RepoPlugin, StoredRepo } from '@/lib/types';
 import { ErrorBanner } from '@/components/PosterCard';
 
+type SettingsSectionFilter = 'all' | 'player' | 'extensions' | 'security' | 'storage';
+
 export const SettingsPage: React.FC<{
+  appSettings: AppSettings;
+  onSettingsChange: (next: AppSettings) => void;
   onPluginsChanged: () => Promise<void>;
-}> = ({ onPluginsChanged }) => {
+}> = ({ appSettings, onSettingsChange, onPluginsChanged }) => {
+  const [activeFilter, setActiveFilter] = useState<SettingsSectionFilter>('all');
+  const [settingsSavedNotice, setSettingsSavedNotice] = useState<string | null>(null);
+
   const [proxyInput, setProxyInput] = useState(DEFAULT_PROXY_URL);
   const [proxyStatus, setProxyStatus] = useState<string | null>(null);
 
@@ -42,6 +72,7 @@ export const SettingsPage: React.FC<{
   const [scanReport, setScanReport] = useState<SafetyScanReport | null>(null);
   const [incidents, setIncidents] = useState<SecurityIncident[]>([]);
   const [quarantined, setQuarantined] = useState<string[]>([]);
+  const [storageNotice, setStorageNotice] = useState<string | null>(null);
 
   const loadAll = async () => {
     const [pUrl, repoList, pluginList, incidentList, quarantinedList] = await Promise.all([
@@ -58,6 +89,20 @@ export const SettingsPage: React.FC<{
     setQuarantined(quarantinedList);
   };
 
+  useEffect(() => {
+    void loadAll();
+  }, []);
+
+  const updatePlayerSetting = async <K extends keyof AppSettings>(
+    key: K,
+    value: AppSettings[K]
+  ) => {
+    const updated = await saveAppSettings({ [key]: value });
+    onSettingsChange(updated);
+    setSettingsSavedNotice('Preferences saved');
+    window.setTimeout(() => setSettingsSavedNotice(null), 2000);
+  };
+
   const handleRunSafetyScan = async () => {
     if (scanning) return;
     setScanning(true);
@@ -72,15 +117,12 @@ export const SettingsPage: React.FC<{
     }
   };
 
-  useEffect(() => {
-    void loadAll();
-  }, []);
-
   const handleSaveProxy = async (e: React.FormEvent) => {
     e.preventDefault();
     const saved = await saveProxyUrl(proxyInput);
     setProxyInput(saved);
     clearPluginCache();
+    clearContentCache();
     setProxyStatus(`Saved proxy: ${saved}`);
     window.setTimeout(() => setProxyStatus(null), 3000);
   };
@@ -121,6 +163,7 @@ export const SettingsPage: React.FC<{
       return;
     }
     await installPlugin(plugin, repoUrl, builtIn);
+    clearContentCache();
     await loadAll();
     await onPluginsChanged();
   };
@@ -128,6 +171,7 @@ export const SettingsPage: React.FC<{
   const handleUninstall = async (internalName: string) => {
     setPluginActionError(null);
     clearPluginCache(internalName);
+    clearContentCache();
     await uninstallPlugin(internalName);
     await loadAll();
     await onPluginsChanged();
@@ -142,348 +186,627 @@ export const SettingsPage: React.FC<{
       return;
     }
     await setPluginEnabled(plugin.internalName, !plugin.enabled);
+    clearContentCache();
     await loadAll();
     await onPluginsChanged();
   };
 
   const installedMap = new Map(installed.map((p) => [p.internalName, p]));
 
-  // Show only user-added repositories
-  const availableGroups: Array<{
-    repoName: string;
-    repoUrl: string;
-    description?: string;
-    manifestVersion?: number;
-    builtIn?: boolean;
-    plugins: RepoPlugin[];
-  }> = repos.map((r) => ({
-    repoName: r.name,
-    repoUrl: r.url,
-    description: r.description,
-    manifestVersion: r.manifestVersion,
-    plugins: r.plugins,
-  }));
+  const showSection = (sec: Exclude<SettingsSectionFilter, 'all'>) =>
+    activeFilter === 'all' || activeFilter === sec;
 
   return (
-    <div className="space-y-8 pb-10">
-      {/* 0. AI Security Shield & Auto-Heal */}
-      <section className="rounded-2xl border border-[#16A34A]/30 bg-[#121816] p-5 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#16A34A]/15 text-[#22C55E]">
-              {scanReport?.overall === 'attention' || quarantined.length > 0 ? (
-                <ShieldAlert className="h-5 w-5 text-amber-400" />
-              ) : (
-                <ShieldCheck className="h-5 w-5" />
-              )}
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-white">
-                AI Security Shield &amp; Auto-Heal
-              </h2>
-              <p className="mt-0.5 text-xs text-neutral-400">
-                Scans remote JS plugins, repos, stream URLs, and local storage for malicious scripts or unsafe links and auto-quarantines/repairs issues.
-              </p>
-            </div>
-          </div>
+    <div className="space-y-6 pb-10">
+      {/* Header & Section Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-white">Settings &amp; Extensions</h1>
+          <p className="text-xs text-neutral-400">
+            Configure advanced player controls, extensions, network proxy, security shield, and storage.
+          </p>
+        </div>
+        {settingsSavedNotice && (
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#22C55E]">
+            <Check className="h-4 w-4" />
+            <span>{settingsSavedNotice}</span>
+          </span>
+        )}
+      </div>
 
+      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+        {(
+          [
+            { id: 'all', label: 'All Settings' },
+            { id: 'player', label: 'Player & Playback' },
+            { id: 'extensions', label: 'Extensions' },
+            { id: 'security', label: 'Security & Proxy' },
+            { id: 'storage', label: 'Storage & Reset' },
+          ] as const
+        ).map((tab) => (
           <button
+            key={tab.id}
             type="button"
-            disabled={scanning}
-            onClick={() => void handleRunSafetyScan()}
-            className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#16A34A] px-4 text-xs font-semibold text-white hover:bg-[#15803D] disabled:opacity-50 whitespace-nowrap"
+            onClick={() => setActiveFilter(tab.id)}
+            className={`min-h-[40px] rounded-xl px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              activeFilter === tab.id
+                ? 'bg-[#16A34A] text-white'
+                : 'border border-white/10 bg-[#121816] text-neutral-300 hover:text-white'
+            }`}
           >
-            <RefreshCw className={`h-4 w-4 ${scanning ? 'animate-spin' : ''}`} />
-            <span>{scanning ? 'Scanning & Healing...' : 'Run Safety Scan & Auto-Heal'}</span>
+            {tab.label}
           </button>
-        </div>
+        ))}
+      </div>
 
-        {scanReport && (
-          <div className="space-y-2 rounded-xl border border-white/10 bg-[#0B0F0E] p-3.5">
-            <p className="text-xs font-semibold text-white">
-              {scanReport.overall === 'clean'
-                ? 'All checks passed — no malicious scripts or unsafe links detected.'
-                : `Auto-Heal completed: ${scanReport.healedCount} repaired · ${scanReport.blockedCount} threat(s) quarantined.`}
-            </p>
-            <div className="divide-y divide-white/10">
-              {scanReport.checks.map((chk) => (
-                <div
-                  key={chk.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
-                >
-                  <span className="font-medium text-neutral-200">{chk.label}</span>
-                  <span
-                    className={
-                      chk.status === 'blocked'
-                        ? 'text-red-300'
-                        : chk.status === 'healed'
-                          ? 'text-amber-300'
-                          : 'text-[#22C55E]'
-                    }
-                  >
-                    {chk.detail}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {incidents.length > 0 && (
-          <div className="space-y-2 rounded-xl border border-white/10 bg-[#0B0F0E] p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-neutral-300">
-                Recent Auto-Heal &amp; Quarantine Actions ({incidents.length})
+      {/* 1. Player & Playback Settings */}
+      {showSection('player') && (
+        <section className="rounded-2xl border border-white/10 bg-[#121816] p-5 space-y-5">
+          <div className="flex items-center gap-2.5">
+            <Sliders className="h-5 w-5 text-[#22C55E]" />
+            <div>
+              <h2 className="text-base font-semibold text-white">Player &amp; Playback</h2>
+              <p className="text-xs text-neutral-400">
+                Customize default speed, skip interval, preferred server quality, fit mode, and gestures.
               </p>
-              <button
-                type="button"
-                onClick={async () => {
-                  await clearSecurityIncidents();
-                  await loadAll();
-                }}
-                className="text-xs text-neutral-400 hover:text-white"
-              >
-                Clear
-              </button>
-            </div>
-            <div className="space-y-1.5 max-h-40 overflow-y-auto">
-              {incidents.slice(0, 6).map((inc) => (
-                <div key={inc.id} className="text-[11px] text-neutral-400">
-                  <span className="font-semibold text-neutral-200">{inc.target}</span> — {inc.reason}{' '}
-                  <span className="text-[#22C55E]">({inc.actionTaken})</span>
-                </div>
-              ))}
             </div>
           </div>
-        )}
-      </section>
 
-      {/* 1. CORS Proxy Setting */}
-      <section className="rounded-2xl border border-white/10 bg-[#121816] p-5 space-y-3">
-        <div>
-          <h2 className="text-base font-semibold text-white">CORS Proxy URL</h2>
-          <p className="mt-0.5 text-xs text-neutral-400">
-            External scrapes route through px(url). If corsproxy.io returns HTTP 403 (API key required), the app automatically falls back to direct CORS or your custom proxy URL.
-          </p>
-        </div>
-
-        <form onSubmit={(e) => void handleSaveProxy(e)} className="flex flex-col gap-2 sm:flex-row">
-          <input
-            type="text"
-            value={proxyInput}
-            onChange={(e) => setProxyInput(e.target.value)}
-            placeholder="direct or https://corsproxy.io/?key=YOUR_KEY&url="
-            aria-label="Proxy URL"
-            className="min-h-[44px] flex-1 rounded-xl border border-white/10 bg-[#0B0F0E] px-3 text-xs font-mono-tabular text-white focus:border-[#16A34A] focus:outline-none"
-          />
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="submit"
-              className="min-h-[44px] rounded-xl bg-[#16A34A] px-4 text-xs font-semibold text-white hover:bg-[#15803D] whitespace-nowrap"
-            >
-              Save Proxy
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                const saved = await saveProxyUrl('direct');
-                setProxyInput(saved);
-                clearPluginCache();
-                setProxyStatus('Switched to Direct CORS mode (no third-party proxy).');
-                window.setTimeout(() => setProxyStatus(null), 3000);
-              }}
-              className="min-h-[44px] rounded-xl border border-white/10 px-3 text-xs font-medium text-neutral-200 hover:bg-white/5 whitespace-nowrap"
-            >
-              Direct (No 403)
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                const saved = await saveProxyUrl(DEFAULT_PROXY_URL);
-                setProxyInput(saved);
-                clearPluginCache();
-                setProxyStatus('Reset to https://corsproxy.io/? (with auto CORS fallback)');
-                window.setTimeout(() => setProxyStatus(null), 3000);
-              }}
-              className="min-h-[44px] rounded-xl border border-white/10 px-3 text-xs font-medium text-neutral-300 hover:bg-white/5 whitespace-nowrap"
-            >
-              Reset
-            </button>
-          </div>
-        </form>
-        {proxyStatus && <p className="text-xs text-[#22C55E]">{proxyStatus}</p>}
-      </section>
-
-      {/* 2. Extensions: Add Repository */}
-      <section className="rounded-2xl border border-white/10 bg-[#121816] p-5 space-y-4">
-        <div>
-          <h2 className="text-base font-semibold text-white">Extensions · Add Repository</h2>
-          <p className="mt-0.5 text-xs text-neutral-400">
-            Paste an HTTPS repo JSON URL. Remote plugins must use jsDelivr URLs (https://cdn.jsdelivr.net/gh/&lt;user&gt;/&lt;repo&gt;@&lt;branch&gt;/&lt;file&gt;.js) and apiVersion &lt;= 1.
-          </p>
-        </div>
-
-        <form onSubmit={(e) => void handleAddRepo(e)} className="flex flex-col gap-2 sm:flex-row">
-          <input
-            type="text"
-            value={repoUrlInput}
-            onChange={(e) => setRepoUrlInput(e.target.value)}
-            placeholder="https://cdn.jsdelivr.net/gh/user/repo@main/repo.json"
-            aria-label="Repository HTTPS URL"
-            className="min-h-[44px] flex-1 rounded-xl border border-white/10 bg-[#0B0F0E] px-3 text-xs font-mono-tabular text-white focus:border-[#16A34A] focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={addingRepo || !repoUrlInput.trim()}
-            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] px-4 text-xs font-semibold text-white hover:bg-[#15803D] disabled:opacity-50 whitespace-nowrap"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{addingRepo ? 'Fetching...' : 'Add Repo'}</span>
-          </button>
-        </form>
-
-        {repoError && <ErrorBanner error={repoError} />}
-      </section>
-
-      {pluginActionError && <ErrorBanner error={pluginActionError} />}
-
-      {/* 3. Installed Plugins Quick List (Enable/Disable & Uninstall) */}
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-white">
-          Installed Plugins ({installed.length})
-        </h2>
-
-        {installed.length === 0 ? (
-          <div className="rounded-2xl border border-white/10 bg-[#121816] p-6 text-center text-xs text-neutral-400">
-            No plugins installed yet. Install a plugin from a repository below.
-          </div>
-        ) : (
-          <div className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-[#121816]">
-            {installed.map((plugin) => (
-              <div
-                key={plugin.internalName}
-                className="flex flex-wrap items-center justify-between gap-3 p-4"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-white">{plugin.name}</p>
-                  <p className="mt-0.5 truncate text-xs text-neutral-400">
-                    {plugin.internalName} · v{plugin.version} · API v{plugin.apiVersion} · {plugin.lang || 'en'}
-                  </p>
-                  <p className="mt-0.5 truncate text-[11px] font-mono-tabular text-neutral-500">
-                    {plugin.url}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
+          <div className="grid gap-4 sm:grid-cols-2">
+            {/* Default Playback Speed */}
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-neutral-300">
+                Default Playback Speed
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {PLAYBACK_SPEEDS.map((spd) => (
                   <button
+                    key={spd}
                     type="button"
-                    onClick={() => void handleToggleEnabled(plugin)}
-                    className={`min-h-[40px] rounded-xl px-3.5 text-xs font-semibold whitespace-nowrap ${
-                      plugin.enabled
+                    onClick={() => void updatePlayerSetting('defaultPlaybackSpeed', spd)}
+                    className={`min-h-[40px] rounded-xl px-3 text-xs font-mono-tabular font-semibold transition-colors ${
+                      appSettings.defaultPlaybackSpeed === spd
                         ? 'bg-[#16A34A] text-white'
-                        : 'border border-white/15 bg-white/5 text-neutral-300'
+                        : 'border border-white/10 bg-[#0B0F0E] text-neutral-300 hover:border-white/25'
                     }`}
                   >
-                    {plugin.enabled ? 'Enabled' : 'Disabled'}
+                    {spd}x
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleUninstall(plugin.internalName)}
-                    className="min-h-[40px] rounded-xl border border-red-500/30 px-3 text-xs font-semibold text-red-300 hover:bg-red-500/10 whitespace-nowrap"
-                  >
-                    Uninstall
-                  </button>
-                </div>
+                ))}
               </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* 4. Repositories & Available Plugins */}
-      <section className="space-y-4">
-        <h2 className="text-base font-semibold text-white">Repositories</h2>
-
-        {availableGroups.map((group) => (
-          <div
-            key={group.repoUrl}
-            className="rounded-2xl border border-white/10 bg-[#121816] p-4 space-y-3"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-white">{group.repoName}</h3>
-                {group.description && (
-                  <p className="mt-0.5 text-xs text-neutral-400">{group.description}</p>
-                )}
-                <p className="mt-0.5 truncate text-[11px] font-mono-tabular text-neutral-500">
-                  {group.repoUrl} · Manifest v{group.manifestVersion || 1}
-                </p>
-              </div>
-
-              {!group.builtIn && (
-                <button
-                  type="button"
-                  onClick={() => void handleRemoveRepo(group.repoUrl)}
-                  aria-label={`Remove ${group.repoName}`}
-                  className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-red-400 hover:bg-red-500/10 shrink-0"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              )}
             </div>
 
-            <div className="divide-y divide-white/10 border-t border-white/10 pt-2">
-              {group.plugins.map((plug) => {
-                const isInstalled = installedMap.has(plug.internalName);
-                const unsupportedApi = plug.apiVersion > 1;
-                const isCs3 = /\.cs3(\?|$)/i.test(plug.url);
-                const isJsDelivr = isValidJsDelivrPluginUrl(plug.url);
-                const canInstall =
-                  !unsupportedApi && (Boolean(group.builtIn) || isJsDelivr);
-                return (
+            {/* Seek Step Interval */}
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-neutral-300">
+                Skip / Rewind Interval
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {SEEK_STEPS.map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => void updatePlayerSetting('seekStepSec', sec)}
+                    className={`min-h-[40px] rounded-xl px-3 text-xs font-mono-tabular font-semibold transition-colors ${
+                      appSettings.seekStepSec === sec
+                        ? 'bg-[#16A34A] text-white'
+                        : 'border border-white/10 bg-[#0B0F0E] text-neutral-300 hover:border-white/25'
+                    }`}
+                  >
+                    {sec}s
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Preferred Quality */}
+            <div className="space-y-2">
+              <label
+                htmlFor="settings-preferred-quality"
+                className="block text-xs font-medium text-neutral-300"
+              >
+                Preferred Server Quality
+              </label>
+              <select
+                id="settings-preferred-quality"
+                value={appSettings.preferredQuality}
+                onChange={(e) =>
+                  void updatePlayerSetting('preferredQuality', e.target.value as PreferredQuality)
+                }
+                className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#0B0F0E] px-3 text-xs font-medium text-white focus:border-[#16A34A] focus:outline-none"
+              >
+                <option value="auto">Auto (First Working Server)</option>
+                <option value="1080p">1080p Full HD (when available)</option>
+                <option value="720p">720p HD</option>
+                <option value="480p">480p Data Saver</option>
+              </select>
+            </div>
+
+            {/* Default Aspect Mode */}
+            <div className="space-y-2">
+              <label
+                htmlFor="settings-aspect-mode"
+                className="block text-xs font-medium text-neutral-300"
+              >
+                Default Video Aspect Ratio
+              </label>
+              <select
+                id="settings-aspect-mode"
+                value={appSettings.defaultAspectMode}
+                onChange={(e) =>
+                  void updatePlayerSetting('defaultAspectMode', e.target.value as AspectMode)
+                }
+                className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#0B0F0E] px-3 text-xs font-medium text-white focus:border-[#16A34A] focus:outline-none"
+              >
+                <option value="contain">Fit (Original Aspect)</option>
+                <option value="cover">Zoom (Crop to Fill)</option>
+                <option value="fill">Fill (Stretch Screen)</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-[#0B0F0E]">
+            {(
+              [
+                {
+                  key: 'autoPlayNext',
+                  title: 'Auto-Play Next Episode',
+                  desc: 'Automatically start the next episode when the current one finishes.',
+                },
+                {
+                  key: 'rememberPosition',
+                  title: 'Remember Playback Position',
+                  desc: 'Resume movies and episodes from where you left off.',
+                },
+                {
+                  key: 'enableGestures',
+                  title: 'Double-Tap Seek Gestures',
+                  desc: 'Double-tap left or right side of the video stage to jump backward/forward.',
+                },
+                {
+                  key: 'defaultSubtitlesEnabled',
+                  title: 'Auto-Enable Subtitles',
+                  desc: 'Automatically activate matching subtitle tracks when streams include captions.',
+                },
+              ] as const
+            ).map((item) => {
+              const checked = appSettings[item.key];
+              return (
+                <div
+                  key={item.key}
+                  className="flex items-center justify-between gap-4 px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-white">{item.title}</p>
+                    <p className="text-xs text-neutral-400">{item.desc}</p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={checked}
+                    aria-label={item.title}
+                    onClick={() => void updatePlayerSetting(item.key, !checked)}
+                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+                      checked ? 'bg-[#16A34A]' : 'bg-white/15'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                        checked ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 2. Security Shield & Network Proxy */}
+      {showSection('security') && (
+        <>
+          <section className="rounded-2xl border border-[#16A34A]/30 bg-[#121816] p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#16A34A]/15 text-[#22C55E]">
+                  {scanReport?.overall === 'attention' || quarantined.length > 0 ? (
+                    <ShieldAlert className="h-5 w-5 text-amber-400" />
+                  ) : (
+                    <ShieldCheck className="h-5 w-5" />
+                  )}
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-white">
+                    AI Security Shield &amp; Auto-Heal
+                  </h2>
+                  <p className="mt-0.5 text-xs text-neutral-400">
+                    Scans remote JS plugins, repos, stream URLs, and local storage for malicious scripts or unsafe links and auto-repairs issues.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={scanning}
+                onClick={() => void handleRunSafetyScan()}
+                className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#16A34A] px-4 text-xs font-semibold text-white hover:bg-[#15803D] disabled:opacity-50 whitespace-nowrap"
+              >
+                <RefreshCw className={`h-4 w-4 ${scanning ? 'animate-spin' : ''}`} />
+                <span>{scanning ? 'Scanning & Healing...' : 'Run Safety Scan & Auto-Heal'}</span>
+              </button>
+            </div>
+
+            {scanReport && (
+              <div className="space-y-2 rounded-xl border border-white/10 bg-[#0B0F0E] p-3.5">
+                <p className="text-xs font-semibold text-white">
+                  {scanReport.overall === 'clean'
+                    ? 'All checks passed — no malicious scripts or unsafe links detected.'
+                    : `Auto-Heal completed: ${scanReport.healedCount} repaired · ${scanReport.blockedCount} threat(s) quarantined.`}
+                </p>
+                <div className="divide-y divide-white/10">
+                  {scanReport.checks.map((chk) => (
+                    <div
+                      key={chk.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+                    >
+                      <span className="font-medium text-neutral-200">{chk.label}</span>
+                      <span
+                        className={
+                          chk.status === 'blocked'
+                            ? 'text-red-300'
+                            : chk.status === 'healed'
+                              ? 'text-amber-300'
+                              : 'text-[#22C55E]'
+                        }
+                      >
+                        {chk.detail}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {incidents.length > 0 && (
+              <div className="space-y-2 rounded-xl border border-white/10 bg-[#0B0F0E] p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-neutral-300">
+                    Recent Auto-Heal &amp; Quarantine Actions ({incidents.length})
+                  </p>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await clearSecurityIncidents();
+                      await loadAll();
+                    }}
+                    className="text-xs text-neutral-400 hover:text-white"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                  {incidents.slice(0, 6).map((inc) => (
+                    <div key={inc.id} className="text-[11px] text-neutral-400">
+                      <span className="font-semibold text-neutral-200">{inc.target}</span> — {inc.reason}{' '}
+                      <span className="text-[#22C55E]">({inc.actionTaken})</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-2xl border border-white/10 bg-[#121816] p-5 space-y-3">
+            <div>
+              <h2 className="text-base font-semibold text-white">CORS Proxy URL</h2>
+              <p className="mt-0.5 text-xs text-neutral-400">
+                External scrapes route through px(url). If corsproxy.io returns HTTP 403, the app automatically falls back to direct CORS or your custom proxy URL.
+              </p>
+            </div>
+
+            <form onSubmit={(e) => void handleSaveProxy(e)} className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                value={proxyInput}
+                onChange={(e) => setProxyInput(e.target.value)}
+                placeholder="direct or https://corsproxy.io/?key=YOUR_KEY&url="
+                aria-label="Proxy URL"
+                className="min-h-[44px] flex-1 rounded-xl border border-white/10 bg-[#0B0F0E] px-3 text-xs font-mono-tabular text-white focus:border-[#16A34A] focus:outline-none"
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  className="min-h-[44px] rounded-xl bg-[#16A34A] px-4 text-xs font-semibold text-white hover:bg-[#15803D] whitespace-nowrap"
+                >
+                  Save Proxy
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const saved = await saveProxyUrl('direct');
+                    setProxyInput(saved);
+                    clearPluginCache();
+                    clearContentCache();
+                    setProxyStatus('Switched to Direct CORS mode (no third-party proxy).');
+                    window.setTimeout(() => setProxyStatus(null), 3000);
+                  }}
+                  className="min-h-[44px] rounded-xl border border-white/10 px-3 text-xs font-medium text-neutral-200 hover:bg-white/5 whitespace-nowrap"
+                >
+                  Direct (No 403)
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const saved = await saveProxyUrl(DEFAULT_PROXY_URL);
+                    setProxyInput(saved);
+                    clearPluginCache();
+                    clearContentCache();
+                    setProxyStatus('Reset to https://corsproxy.io/? (with auto CORS fallback)');
+                    window.setTimeout(() => setProxyStatus(null), 3000);
+                  }}
+                  className="min-h-[44px] rounded-xl border border-white/10 px-3 text-xs font-medium text-neutral-300 hover:bg-white/5 whitespace-nowrap"
+                >
+                  Reset
+                </button>
+              </div>
+            </form>
+            {proxyStatus && <p className="text-xs text-[#22C55E]">{proxyStatus}</p>}
+          </section>
+        </>
+      )}
+
+      {/* 3. Extensions */}
+      {showSection('extensions') && (
+        <>
+          <section className="rounded-2xl border border-white/10 bg-[#121816] p-5 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <Puzzle className="h-5 w-5 text-[#22C55E]" />
+              <div>
+                <h2 className="text-base font-semibold text-white">Extensions · Add Repository</h2>
+                <p className="mt-0.5 text-xs text-neutral-400">
+                  Paste an HTTPS repo JSON URL. Browser extensions require jsDelivr ES module URLs and apiVersion &lt;= 1; Android builds also execute .cs3 DEX plugins.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={(e) => void handleAddRepo(e)} className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                value={repoUrlInput}
+                onChange={(e) => setRepoUrlInput(e.target.value)}
+                placeholder="https://cdn.jsdelivr.net/gh/user/repo@main/repo.json"
+                aria-label="Repository HTTPS URL"
+                className="min-h-[44px] flex-1 rounded-xl border border-white/10 bg-[#0B0F0E] px-3 text-xs font-mono-tabular text-white focus:border-[#16A34A] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={addingRepo || !repoUrlInput.trim()}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] px-4 text-xs font-semibold text-white hover:bg-[#15803D] disabled:opacity-50 whitespace-nowrap"
+              >
+                <Plus className="h-4 w-4" />
+                <span>{addingRepo ? 'Fetching...' : 'Add Repo'}</span>
+              </button>
+            </form>
+
+            {repoError && <ErrorBanner error={repoError} />}
+          </section>
+
+          {pluginActionError && <ErrorBanner error={pluginActionError} />}
+
+          <section className="space-y-3">
+            <h2 className="text-base font-semibold text-white">
+              Installed Plugins ({installed.length})
+            </h2>
+
+            {installed.length === 0 ? (
+              <div className="rounded-2xl border border-white/10 bg-[#121816] p-6 text-center text-xs text-neutral-400">
+                No plugins installed yet. Install a plugin from a repository below.
+              </div>
+            ) : (
+              <div className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-[#121816]">
+                {installed.map((plugin) => (
                   <div
-                    key={plug.internalName}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3"
+                    key={plugin.internalName}
+                    className="flex flex-wrap items-center justify-between gap-3 p-4"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-white">{plug.name}</p>
-                      <p className="text-xs text-neutral-400">
-                        {plug.className} · v{plug.version} · API v{plug.apiVersion}
-                        {unsupportedApi
-                          ? ' (Unsupported: API > 1)'
-                          : isCs3
-                            ? ' · Android .cs3 (Not runnable in browser)'
-                            : !group.builtIn && !isJsDelivr
-                              ? ' · Requires jsDelivr .js URL'
-                              : ''}
+                      <p className="truncate text-sm font-semibold text-white">{plugin.name}</p>
+                      <p className="mt-0.5 truncate text-xs text-neutral-400">
+                        {plugin.internalName} · v{plugin.version} · API v{plugin.apiVersion} · {plugin.lang || 'en'}
+                      </p>
+                      <p className="mt-0.5 truncate text-[11px] font-mono-tabular text-neutral-500">
+                        {plugin.url}
                       </p>
                     </div>
 
-                    {isInstalled ? (
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        onClick={() => void handleUninstall(plug.internalName)}
-                        className="min-h-[40px] rounded-xl border border-white/15 px-3.5 text-xs font-semibold text-neutral-300 hover:text-red-300 whitespace-nowrap"
+                        onClick={() => void handleToggleEnabled(plugin)}
+                        className={`min-h-[40px] rounded-xl px-3.5 text-xs font-semibold whitespace-nowrap ${
+                          plugin.enabled
+                            ? 'bg-[#16A34A] text-white'
+                            : 'border border-white/15 bg-white/5 text-neutral-300'
+                        }`}
+                      >
+                        {plugin.enabled ? 'Enabled' : 'Disabled'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleUninstall(plugin.internalName)}
+                        className="min-h-[40px] rounded-xl border border-red-500/30 px-3 text-xs font-semibold text-red-300 hover:bg-red-500/10 whitespace-nowrap"
                       >
                         Uninstall
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={!canInstall}
-                        onClick={() => void handleInstall(plug, group.repoUrl, Boolean(group.builtIn))}
-                        className="min-h-[40px] rounded-xl bg-[#16A34A] px-3.5 text-xs font-semibold text-white hover:bg-[#15803D] disabled:opacity-40 whitespace-nowrap"
-                      >
-                        {isCs3 ? 'Android Only' : 'Install'}
-                      </button>
-                    )}
+                    </div>
                   </div>
-                );
-              })}
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="space-y-4">
+            <h2 className="text-base font-semibold text-white">Repositories ({repos.length})</h2>
+
+            {repos.length === 0 ? (
+              <div className="rounded-2xl border border-white/10 bg-[#121816] p-6 text-center text-xs text-neutral-400">
+                No repositories added yet. Paste your repo JSON URL above.
+              </div>
+            ) : (
+              repos.map((group) => (
+                <div
+                  key={group.url}
+                  className="rounded-2xl border border-white/10 bg-[#121816] p-4 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-white">{group.name}</h3>
+                      {group.description && (
+                        <p className="mt-0.5 text-xs text-neutral-400">{group.description}</p>
+                      )}
+                      <p className="mt-0.5 truncate text-[11px] font-mono-tabular text-neutral-500">
+                        {group.url} · Manifest v{group.manifestVersion || 1}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleRemoveRepo(group.url)}
+                      aria-label={`Remove ${group.name}`}
+                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-red-400 hover:bg-red-500/10 shrink-0"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div className="divide-y divide-white/10 border-t border-white/10 pt-2">
+                    {group.plugins.map((plug) => {
+                      const isInstalled = installedMap.has(plug.internalName);
+                      const unsupportedApi = plug.apiVersion > 1;
+                      const isCs3 = /\.cs3(\?|$)/i.test(plug.url);
+                      const isJsDelivr = isValidJsDelivrPluginUrl(plug.url);
+                      const canInstall = !unsupportedApi && isJsDelivr;
+                      return (
+                        <div
+                          key={plug.internalName}
+                          className="flex flex-wrap items-center justify-between gap-3 py-3"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium text-white">{plug.name}</p>
+                            <p className="text-xs text-neutral-400">
+                              {plug.className} · v{plug.version} · API v{plug.apiVersion}
+                              {unsupportedApi
+                                ? ' (Unsupported: API > 1)'
+                                : isCs3
+                                  ? ' · Android .cs3 (Runs in Android APK build)'
+                                  : !isJsDelivr
+                                    ? ' · Requires jsDelivr .js URL'
+                                    : ''}
+                            </p>
+                          </div>
+
+                          {isInstalled ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleUninstall(plug.internalName)}
+                              className="min-h-[40px] rounded-xl border border-white/15 px-3.5 text-xs font-semibold text-neutral-300 hover:text-red-300 whitespace-nowrap"
+                            >
+                              Uninstall
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!canInstall}
+                              onClick={() => void handleInstall(plug, group.url, false)}
+                              className="min-h-[40px] rounded-xl bg-[#16A34A] px-3.5 text-xs font-semibold text-white hover:bg-[#15803D] disabled:opacity-40 whitespace-nowrap"
+                            >
+                              {isCs3 ? 'Android Only' : 'Install'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
+            )}
+          </section>
+        </>
+      )}
+
+      {/* 4. Storage & Maintenance */}
+      {showSection('storage') && (
+        <section className="rounded-2xl border border-white/10 bg-[#121816] p-5 space-y-4">
+          <div className="flex items-center gap-2.5">
+            <Database className="h-5 w-5 text-[#22C55E]" />
+            <div>
+              <h2 className="text-base font-semibold text-white">Storage, Cache &amp; Reset</h2>
+              <p className="text-xs text-neutral-400">
+                Manage cached feeds, playback history, saved watchlist, and player defaults.
+              </p>
             </div>
           </div>
-        ))}
-      </section>
+
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <button
+              type="button"
+              onClick={() => {
+                clearContentCache();
+                clearPluginCache();
+                setStorageNotice('Cleared in-memory feed and plugin cache.');
+                window.setTimeout(() => setStorageNotice(null), 3000);
+              }}
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#0B0F0E] px-3 text-xs font-semibold text-white hover:border-[#16A34A]/60"
+            >
+              <RefreshCw className="h-4 w-4 text-[#22C55E]" />
+              <span>Clear Feed Cache</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                await clearHistory();
+                setStorageNotice('Cleared watch history.');
+                window.setTimeout(() => setStorageNotice(null), 3000);
+              }}
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#0B0F0E] px-3 text-xs font-semibold text-white hover:border-red-500/40 hover:text-red-300"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>Clear Watch History</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                await clearWatchlist();
+                setStorageNotice('Cleared watchlist.');
+                window.setTimeout(() => setStorageNotice(null), 3000);
+              }}
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#0B0F0E] px-3 text-xs font-semibold text-white hover:border-red-500/40 hover:text-red-300"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>Clear Watchlist</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                const defaults = await resetAppSettings();
+                onSettingsChange(defaults);
+                setStorageNotice('Reset player & app preferences to defaults.');
+                window.setTimeout(() => setStorageNotice(null), 3000);
+              }}
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#0B0F0E] px-3 text-xs font-semibold text-neutral-200 hover:border-white/30"
+            >
+              <RotateCcw className="h-4 w-4" />
+              <span>Reset Preferences</span>
+            </button>
+          </div>
+
+          {storageNotice && <p className="text-xs text-[#22C55E]">{storageNotice}</p>}
+        </section>
+      )}
     </div>
   );
 };

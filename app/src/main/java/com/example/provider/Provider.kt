@@ -117,6 +117,34 @@ data class PlaybackHistoryEntry(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
+data class AppSettings(
+    val defaultPlaybackSpeed: Float = 1.0f,
+    val seekIncrementSec: Int = 10,
+    val autoPlayNext: Boolean = true,
+    val rememberPosition: Boolean = true,
+    val defaultResizeMode: Int = 0, // 0=Fit, 1=Zoom, 2=Fill
+    val preferredQuality: String = "auto", // auto, 1080p, 720p, 480p
+    val playerGesturesEnabled: Boolean = true,
+    val defaultSubtitlesEnabled: Boolean = true,
+) {
+    companion object {
+        val VALID_SPEEDS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        val VALID_SEEK_STEPS = listOf(5, 10, 15, 30)
+        val VALID_QUALITIES = listOf("auto", "1080p", "720p", "480p")
+
+        fun normalize(raw: AppSettings): AppSettings = AppSettings(
+            defaultPlaybackSpeed = if (raw.defaultPlaybackSpeed in VALID_SPEEDS) raw.defaultPlaybackSpeed else 1.0f,
+            seekIncrementSec = if (raw.seekIncrementSec in VALID_SEEK_STEPS) raw.seekIncrementSec else 10,
+            autoPlayNext = raw.autoPlayNext,
+            rememberPosition = raw.rememberPosition,
+            defaultResizeMode = raw.defaultResizeMode.coerceIn(0, 2),
+            preferredQuality = if (raw.preferredQuality in VALID_QUALITIES) raw.preferredQuality else "auto",
+            playerGesturesEnabled = raw.playerGesturesEnabled,
+            defaultSubtitlesEnabled = raw.defaultSubtitlesEnabled,
+        )
+    }
+}
+
 interface Provider {
     val id: String
     val apiVersion: Int get() = 1

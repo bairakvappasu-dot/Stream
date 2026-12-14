@@ -13,7 +13,45 @@ class SpidyStorage(context: Context) {
         private const val KEY_ACTIVE_PLUGIN = "active_plugin_id"
         private const val KEY_WATCHLIST = "watchlist"
         private const val KEY_HISTORY = "playback_history"
+        private const val KEY_SETTINGS = "app_settings"
     }
+
+    fun getSettings(): AppSettings {
+        val raw = prefs.getString(KEY_SETTINGS, null) ?: return AppSettings()
+        return runCatching {
+            val obj = JSONObject(raw)
+            AppSettings.normalize(
+                AppSettings(
+                    defaultPlaybackSpeed = obj.optDouble("defaultPlaybackSpeed", 1.0).toFloat(),
+                    seekIncrementSec = obj.optInt("seekIncrementSec", 10),
+                    autoPlayNext = obj.optBoolean("autoPlayNext", true),
+                    rememberPosition = obj.optBoolean("rememberPosition", true),
+                    defaultResizeMode = obj.optInt("defaultResizeMode", 0),
+                    preferredQuality = obj.optString("preferredQuality", "auto"),
+                    playerGesturesEnabled = obj.optBoolean("playerGesturesEnabled", true),
+                    defaultSubtitlesEnabled = obj.optBoolean("defaultSubtitlesEnabled", true),
+                )
+            )
+        }.getOrDefault(AppSettings())
+    }
+
+    fun saveSettings(settings: AppSettings): AppSettings {
+        val clean = AppSettings.normalize(settings)
+        val obj = JSONObject().apply {
+            put("defaultPlaybackSpeed", clean.defaultPlaybackSpeed.toDouble())
+            put("seekIncrementSec", clean.seekIncrementSec)
+            put("autoPlayNext", clean.autoPlayNext)
+            put("rememberPosition", clean.rememberPosition)
+            put("defaultResizeMode", clean.defaultResizeMode)
+            put("preferredQuality", clean.preferredQuality)
+            put("playerGesturesEnabled", clean.playerGesturesEnabled)
+            put("defaultSubtitlesEnabled", clean.defaultSubtitlesEnabled)
+        }
+        prefs.edit().putString(KEY_SETTINGS, obj.toString()).apply()
+        return clean
+    }
+
+    fun resetSettings(): AppSettings = saveSettings(AppSettings())
 
     fun getRepos(): List<SavedRepo> {
         val raw = prefs.getString(KEY_REPOS, null) ?: return emptyList()

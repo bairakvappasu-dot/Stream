@@ -5,6 +5,11 @@ import {
   releaseQuarantinedPlugin,
   sanitizeExternalText,
 } from '@/lib/securityGuard';
+import {
+  DEFAULT_APP_SETTINGS,
+  normalizeAppSettings,
+  type AppSettings,
+} from '@/lib/playerPreferences';
 import type {
   HistoryEntry,
   InstalledPlugin,
@@ -22,7 +27,68 @@ const KEYS = {
   HISTORY: 'spidy_history_v1',
   PROXY_URL: 'spidy_proxy_url_v1',
   ACTIVE_PROVIDER: 'spidy_active_provider_v1',
+  APP_SETTINGS: 'spidy_app_settings_v1',
 } as const;
+
+const homeMemoryCache = new Map<string, { rows: Array<{ page: number; items: MediaItem[]; error?: string }>; cachedAt: number }>();
+const detailsMemoryCache = new Map<string, { title: string; plot?: string; episodes: MediaItem[]; cachedAt: number }>();
+
+export function getCachedHomeRows(providerId: string) {
+  const hit = homeMemoryCache.get(providerId);
+  if (!hit) return null;
+  if (Date.now() - hit.cachedAt > 5 * 60_000) {
+    homeMemoryCache.delete(providerId);
+    return null;
+  }
+  return hit.rows;
+}
+
+export function setCachedHomeRows(
+  providerId: string,
+  rows: Array<{ page: number; items: MediaItem[]; error?: string }>
+) {
+  homeMemoryCache.set(providerId, { rows, cachedAt: Date.now() });
+}
+
+export function getCachedDetails(key: string) {
+  const hit = detailsMemoryCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.cachedAt > 5 * 60_000) {
+    detailsMemoryCache.delete(key);
+    return null;
+  }
+  return { title: hit.title, plot: hit.plot, episodes: hit.episodes };
+}
+
+export function setCachedDetails(
+  key: string,
+  value: { title: string; plot?: string; episodes: MediaItem[] }
+) {
+  detailsMemoryCache.set(key, { ...value, cachedAt: Date.now() });
+}
+
+export function clearContentCache(): void {
+  homeMemoryCache.clear();
+  detailsMemoryCache.clear();
+}
+
+export async function loadAppSettings(): Promise<AppSettings> {
+  const raw = await get<unknown>(KEYS.APP_SETTINGS);
+  return normalizeAppSettings(raw);
+}
+
+export async function saveAppSettings(next: Partial<AppSettings>): Promise<AppSettings> {
+  const current = await loadAppSettings();
+  const merged = normalizeAppSettings({ ...current, ...next });
+  await set(KEYS.APP_SETTINGS, merged);
+  return merged;
+}
+
+export async function resetAppSettings(): Promise<AppSettings> {
+  const defaults = { ...DEFAULT_APP_SETTINGS };
+  await set(KEYS.APP_SETTINGS, defaults);
+  return defaults;
+}
 
 export async function loadProxyUrl(): Promise<string> {
   const stored = await get<string>(KEYS.PROXY_URL);
@@ -366,3 +432,8 @@ export async function saveHistoryEntry(entry: HistoryEntry): Promise<HistoryEntr
 export async function clearHistory(): Promise<void> {
   await set(KEYS.HISTORY, []);
 }
+
+export async function clearWatchlist(): Promise<void> {
+  await set(KEYS.WATCHLIST, []);
+}
+

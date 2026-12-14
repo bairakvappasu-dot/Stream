@@ -3,12 +3,15 @@ package com.example.ui
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.provider.AndroidSafetyReport
+import com.example.provider.AppSettings
 import com.example.provider.Cs3PluginEngine
+import com.example.provider.EpisodeItem
 import com.example.provider.ExtensionRepoManager
 import com.example.provider.HomeSection
 import com.example.provider.InstalledPluginState
@@ -32,6 +35,7 @@ enum class MainTab {
     SEARCH,
     LIBRARY,
     EXTENSIONS,
+    SETTINGS,
 }
 
 data class SearchGroup(
@@ -43,8 +47,13 @@ data class SearchGroup(
 class SpidyViewModel(application: Application) : AndroidViewModel(application) {
     private val storage = SpidyStorage(application)
     private val engine = Cs3PluginEngine(application)
+    private val homeCache = mutableMapOf<String, List<HomeSection>>()
+    private val detailsCache = mutableMapOf<String, Pair<MediaDetails, List<StreamLink>>>()
 
     var currentTab by mutableStateOf(MainTab.HOME)
+        private set
+
+    var appSettings by mutableStateOf(AppSettings())
         private set
 
     var repos by mutableStateOf<List<SavedRepo>>(emptyList())
@@ -110,6 +119,9 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
     var playingEpisodeUrl by mutableStateOf("")
         private set
 
+    var playingStartPositionMs by mutableLongStateOf(0L)
+        private set
+
     var watchlist by mutableStateOf<List<WatchlistEntry>>(emptyList())
         private set
 
@@ -129,6 +141,7 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
     private fun bootFromStorage() {
         viewModelScope.launch {
             loading = true
+            appSettings = storage.getSettings()
             repos = storage.getRepos()
             installedPlugins = storage.getInstalledPlugins()
             watchlist = storage.getWatchlist()
@@ -148,20 +161,52 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
         statusMessage = null
     }
 
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val next = storage.saveSettings(transform(appSettings))
+        appSettings = next
+        statusMessage = "Settings saved"
+    }
+
+    fun resetSettingsToDefaults() {
+        appSettings = storage.resetSettings()
+        statusMessage = "Player settings reset to defaults"
+    }
+
+    fun clearAllCaches() {
+        homeCache.clear()
+        detailsCache.clear()
+        statusMessage = "Cleared feed & details cache"
+    }
+
+    fun clearWatchlist() {
+        watchlist = emptyList()
+        storage.saveWatchlist(emptyList())
+        statusMessage = "Cleared watchlist"
+    }
+
     fun selectProvider(index: Int) {
         if (index in providers.indices) {
             activeProviderIndex = index
             storage.setActivePluginId(providers[index].id)
-            loadHome(1)
+            loadHome(page = 1, forceRefresh = false)
         }
     }
 
-    fun loadHome(page: Int = 1) {
+    fun loadHome(page: Int = 1, forceRefresh: Boolean = false) {
         val prov = activeProvider
         if (prov == null) {
             homeSections = emptyList()
             currentPage = 1
             return
+        }
+        if (page == 1 && !forceRefresh) {
+            val cached = homeCache[prov.id]
+            if (cached != null) {
+                homeSections = cached
+                currentPage = 1
+                errorMessage = null
+                return
+            }
         }
         viewModelScope.launch {
             loading = true
@@ -173,10 +218,14 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
                         if (clean.isEmpty()) null else HomeSection(sec.title, clean)
                     }
                     currentPage = page
-                    homeSections = if (page == 1) {
+                    val nextList = if (page == 1) {
                         sanitizedSections
                     } else {
                         mergeSections(homeSections, sanitizedSections)
+                    }
+                    homeSections = nextList
+                    if (nextList.isNotEmpty()) {
+                        homeCache[prov.id] = nextList
                     }
                     if (homeSections.isEmpty() && page == 1) {
                         errorMessage = "${prov.name} returned no titles on home page. Try Search or another plugin."
@@ -254,11 +303,23 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun openDetails(item: MediaItem, explicitProvider: Provider? = null) {
+    fun openDetails(item: MediaItem, explicitProvider: Provider? = null, forceRefresh: Boolean = false) {
         val prov = explicitProvider
             ?: providers.firstOrNull { it.id == item.providerId }
             ?: activeProvider
             ?: return
+
+        val cacheKey = "${prov.id}:${item.url}"
+        if (!forceRefresh) {
+            val cached = detailsCache[cacheKey]
+            if (cached != null) {
+                activeDetailsProvider = prov
+                activeDetails = cached.first
+                activeLinks = cached.second
+                errorMessage = null
+                return
+            }
+        }
 
         viewModelScope.launch {
             loading = true
@@ -279,7 +340,7 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
             }
                 .onSuccess { (details, links, linkErr) ->
                     val (safeLinks, _) = SecurityGuard.sanitizeLinks(links)
-                    activeDetails = details.copy(
+                    val built = details.copy(
                         title = SecurityGuard.sanitizeText(details.title).ifBlank { item.title },
                         synopsis = SecurityGuard.sanitizeText(details.synopsis),
                         posterUrl = details.posterUrl ?: item.posterUrl,
@@ -287,7 +348,9 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
                         providerId = prov.id,
                         providerName = prov.name,
                     )
+                    activeDetails = built
                     activeLinks = safeLinks
+                    detailsCache[cacheKey] = built to safeLinks
                     if (safeLinks.isEmpty() && linkErr != null) {
                         errorMessage = "${prov.name}: ${linkErr.message ?: linkErr.javaClass.simpleName}"
                     }
@@ -322,9 +385,9 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
                     if (safeLinks.isEmpty()) {
                         errorMessage = "${prov.name} returned no stream links for this item."
                     } else if (autoPlayFirst) {
-                        val direct = safeLinks.firstOrNull { it.type != "youtube" } ?: safeLinks.first()
-                        if (direct.type != "youtube") {
-                            playLink(direct, episodeUrl)
+                        val preferred = pickPreferredLink(safeLinks, appSettings.preferredQuality)
+                        if (preferred.type != "youtube") {
+                            playLink(preferred, episodeUrl)
                         }
                     }
                 }
@@ -335,18 +398,57 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun playLink(link: StreamLink, episodeUrl: String = activeDetails?.url ?: "") {
+    fun hasNextEpisode(): Boolean = findNextEpisode() != null
+
+    private fun findNextEpisode(): EpisodeItem? {
+        val eps = activeDetails?.episodes.orEmpty()
+        if (eps.size < 2 || playingEpisodeUrl.isBlank()) return null
+        val idx = eps.indexOfFirst { it.url == playingEpisodeUrl }
+        return if (idx >= 0 && idx + 1 < eps.size) eps[idx + 1] else null
+    }
+
+    fun playNextEpisode() {
+        val next = findNextEpisode() ?: return
+        loadEpisodeLinks(next.url, autoPlayFirst = true)
+    }
+
+    fun playLink(
+        link: StreamLink,
+        episodeUrl: String = activeDetails?.url ?: "",
+        preservePositionMs: Long? = null,
+    ) {
         if (!SecurityGuard.isSafeUrl(link.url)) {
             errorMessage = "Security Shield blocked unsafe stream URL."
             return
         }
+        val targetEpUrl = episodeUrl.ifBlank { activeDetails?.url ?: "" }
+        val resumeMs = preservePositionMs ?: if (appSettings.rememberPosition) {
+            history.firstOrNull {
+                it.episodeUrl == targetEpUrl || it.mediaUrl == activeDetails?.url
+            }?.let { h ->
+                if (h.positionMs > 4000L && (h.durationMs <= 0L || h.positionMs < h.durationMs - 10_000L)) {
+                    h.positionMs
+                } else 0L
+            } ?: 0L
+        } else 0L
+
+        val epObj = activeDetails?.episodes?.firstOrNull { it.url == targetEpUrl }
+        val baseTitle = activeDetails?.title?.ifBlank { link.name } ?: link.name
+        playingTitle = if (epObj != null && epObj.title.isNotBlank() && epObj.title != baseTitle) {
+            "$baseTitle · S${epObj.season}E${epObj.episode}"
+        } else {
+            baseTitle
+        }
+        playingEpisodeUrl = targetEpUrl
+        playingStartPositionMs = resumeMs
         playingLink = link
-        playingTitle = activeDetails?.title?.ifBlank { link.name } ?: link.name
-        playingEpisodeUrl = episodeUrl
-        saveProgress(positionMs = 0L, durationMs = 0L)
+        if (resumeMs == 0L) {
+            saveProgress(positionMs = 0L, durationMs = 0L)
+        }
     }
 
     fun saveProgress(positionMs: Long, durationMs: Long) {
+        if (!appSettings.rememberPosition) return
         val details = activeDetails ?: return
         val prov = activeDetailsProvider ?: activeProvider ?: return
         val epUrl = playingEpisodeUrl.ifBlank { details.url }
@@ -384,6 +486,7 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
     fun clearHistory() {
         history = emptyList()
         storage.saveHistory(emptyList())
+        statusMessage = "Cleared watch history"
     }
 
     fun isInWatchlist(mediaUrl: String): Boolean = watchlist.any { it.item.url == mediaUrl }
@@ -415,6 +518,7 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closePlayer() {
         playingLink = null
+        playingStartPositionMs = 0L
     }
 
     fun addRepo(rawUrl: String) {
@@ -475,6 +579,7 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
                 storage.setActivePluginId(loaded.firstOrNull()?.id)
             }
                 .onSuccess {
+                    homeCache.clear()
                     reloadEnabledProviders(loadHomeAfter = true, focusInternalName = plugin.internalName)
                     statusMessage = "Installed & enabled ${plugin.name}"
                 }
@@ -506,6 +611,7 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
             if (!nextEnabled) {
                 engine.unloadPlugin(state.plugin.internalName)
             }
+            homeCache.clear()
             reloadEnabledProviders(loadHomeAfter = true)
         }
     }
@@ -517,6 +623,8 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
             val updated = installedPlugins.filter { it.plugin.internalName != internalName }
             installedPlugins = updated
             storage.saveInstalledPlugins(updated)
+            homeCache.clear()
+            detailsCache.clear()
             reloadEnabledProviders(loadHomeAfter = true)
             statusMessage = "Uninstalled $internalName"
         }
@@ -559,7 +667,7 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (loadHomeAfter) {
-            loadHome(1)
+            loadHome(page = 1, forceRefresh = false)
         }
     }
 
@@ -619,5 +727,20 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
         )
         safetyReport = report
         return report
+    }
+
+    companion object {
+        fun pickPreferredLink(links: List<StreamLink>, preferredQuality: String): StreamLink {
+            val nonYoutube = links.filter { it.type != "youtube" }
+            val candidates = nonYoutube.ifEmpty { links }
+            if (preferredQuality.equals("auto", ignoreCase = true) || candidates.size <= 1) {
+                return candidates.first()
+            }
+            val exact = candidates.firstOrNull {
+                it.quality.contains(preferredQuality, ignoreCase = true) ||
+                    it.name.contains(preferredQuality, ignoreCase = true)
+            }
+            return exact ?: candidates.first()
+        }
     }
 }

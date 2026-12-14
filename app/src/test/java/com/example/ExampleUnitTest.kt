@@ -38,4 +38,31 @@ class ExampleUnitTest {
         val (valid, _) = SecurityGuard.inspectCs3Archive(missing)
         assertFalse(valid)
     }
+
+    @Test
+    fun appSettings_normalizesOutOfRangeValues() {
+        val normalized = com.example.provider.AppSettings.normalize(
+            com.example.provider.AppSettings(
+                defaultPlaybackSpeed = 9.0f,
+                seekIncrementSec = 42,
+                defaultResizeMode = 9,
+                preferredQuality = "8k",
+            )
+        )
+        assertEquals(1.0f, normalized.defaultPlaybackSpeed, 0.001f)
+        assertEquals(10, normalized.seekIncrementSec)
+        assertEquals(2, normalized.defaultResizeMode)
+        assertEquals("auto", normalized.preferredQuality)
+    }
+
+    @Test
+    fun pickPreferredLink_selectsMatchingQualityOrFallsBack() {
+        val links = listOf(
+            com.example.provider.StreamLink(name = "Backup", url = "https://a.example/480.mp4", quality = "480p"),
+            com.example.provider.StreamLink(name = "FastHLS", url = "https://b.example/1080.m3u8", quality = "1080p", type = "hls"),
+        )
+        val picked = com.example.ui.SpidyViewModel.pickPreferredLink(links, "1080p")
+        assertEquals("FastHLS", picked.name)
+    }
 }
+

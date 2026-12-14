@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Bookmark, Home, Search, Settings, ShieldCheck } from 'lucide-react';
 import {
   getActiveProviderId,
+  loadAppSettings,
   loadProxyUrl,
   seedDefaultPluginsIfNeeded,
   setActiveProviderId,
 } from '@/lib/db';
+import { DEFAULT_APP_SETTINGS, type AppSettings } from '@/lib/playerPreferences';
 import { resolveEnabledProviders } from '@/lib/plugins';
 import { runFullSafetyScanAndHeal } from '@/lib/securityGuard';
 import type { HistoryEntry, MediaItem, Provider } from '@/lib/types';
@@ -29,7 +31,10 @@ type RouteState =
       episodeUrl: string;
       mediaUrl: string;
       title: string;
+      parentTitle?: string;
       poster?: string;
+      episodes?: MediaItem[];
+      initialServerIndex?: number;
     };
 
 function readInitialTab(): RouteState {
@@ -48,11 +53,17 @@ export function App() {
     Array<{ internalName: string; name: string; error: string }>
   >([]);
   const [activeProviderId, setActiveProvIdState] = useState<string>('');
+  const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [booting, setBooting] = useState(true);
 
   const reloadProviders = useCallback(async () => {
-    await loadProxyUrl();
-    await runFullSafetyScanAndHeal(false).catch(() => null);
+    const [, , loadedSettings] = await Promise.all([
+      loadProxyUrl(),
+      runFullSafetyScanAndHeal(false).catch(() => null),
+      loadAppSettings().catch(() => DEFAULT_APP_SETTINGS),
+    ]);
+    setAppSettings(loadedSettings);
+
     const installed = await seedDefaultPluginsIfNeeded([]);
     const { providers: resolved, errors } = await resolveEnabledProviders(installed);
     setProviders(resolved);
@@ -117,7 +128,10 @@ export function App() {
     provider: Provider,
     episode: MediaItem,
     title: string,
-    poster?: string
+    poster?: string,
+    episodes?: MediaItem[],
+    parentTitle?: string,
+    initialServerIndex?: number
   ) => {
     const currentDetails =
       activeRoute.page === 'details' ? activeRoute.item.url : episode.url;
@@ -127,7 +141,30 @@ export function App() {
       episodeUrl: episode.url,
       mediaUrl: currentDetails,
       title,
+      parentTitle: parentTitle || title,
       poster,
+      episodes,
+      initialServerIndex,
+    });
+  };
+
+  const handleSwitchEpisodeInPlayer = (episode: MediaItem) => {
+    setRouteStack((prev) => {
+      const top = prev[prev.length - 1];
+      if (!top || top.page !== 'player') return prev;
+      const baseTitle = top.parentTitle || top.title;
+      const nextTitle =
+        episode.title && episode.title !== baseTitle
+          ? `${baseTitle} — ${episode.title}`
+          : episode.title || baseTitle;
+      const updated: RouteState = {
+        ...top,
+        episodeUrl: episode.url,
+        title: nextTitle,
+        poster: episode.poster || top.poster,
+        initialServerIndex: undefined,
+      };
+      return [...prev.slice(0, -1), updated];
     });
   };
 
@@ -150,9 +187,9 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[#0B0F0E] text-[#F2F5F4] flex flex-col">
-      {/* Top Bar (3-zone contract on desktop, compact 48px on mobile) */}
+      {/* Top Bar */}
       <header className="sticky top-0 z-30 h-12 md:h-14 border-b border-white/10 bg-[#0B0F0E]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-8 px-4 sm:px-6">
+        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-6 px-4 sm:px-6">
           <button
             type="button"
             onClick={() => switchTopTab('home')}
@@ -173,7 +210,7 @@ export function App() {
                 { id: 'home', label: 'Home' },
                 { id: 'search', label: 'Search' },
                 { id: 'library', label: 'Library' },
-                { id: 'settings', label: 'Extensions' },
+                { id: 'settings', label: 'Settings' },
               ] as const
             ).map((navItem) => {
               const active = activeRoute.page === navItem.id;
@@ -181,6 +218,7 @@ export function App() {
                 <button
                   key={navItem.id}
                   type="button"
+                  data-testid={`nav-${navItem.id}`}
                   onClick={() => switchTopTab(navItem.id)}
                   className={`whitespace-nowrap shrink-0 transition-colors hover:text-white ${
                     active ? 'text-[#22C55E] underline underline-offset-8' : ''
@@ -205,9 +243,10 @@ export function App() {
             <button
               type="button"
               onClick={() => switchTopTab('settings')}
-              className="min-h-[36px] rounded-xl bg-[#16A34A] px-3.5 text-xs font-semibold text-white hover:bg-[#15803D] transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#16A34A] px-3.5 text-xs font-semibold text-white hover:bg-[#15803D] transition-colors whitespace-nowrap shrink-0"
             >
-              Extensions
+              <Settings className="h-3.5 w-3.5" />
+              <span>Settings</span>
             </button>
           </div>
         </div>
@@ -217,7 +256,7 @@ export function App() {
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-20 sm:px-6 md:pb-10">
         {booting ? (
           <div className="py-12 text-center text-sm text-neutral-400">
-            Loading extensions...
+            Loading extensions &amp; settings...
           </div>
         ) : activeRoute.page === 'home' ? (
           <HomePage
@@ -242,7 +281,11 @@ export function App() {
             onResumeHistory={handleResumeHistory}
           />
         ) : activeRoute.page === 'settings' ? (
-          <SettingsPage onPluginsChanged={reloadProviders} />
+          <SettingsPage
+            appSettings={appSettings}
+            onSettingsChange={setAppSettings}
+            onPluginsChanged={reloadProviders}
+          />
         ) : activeRoute.page === 'details' ? (
           <DetailsPage
             provider={activeRoute.provider}
@@ -258,20 +301,24 @@ export function App() {
             mediaUrl={activeRoute.mediaUrl}
             title={activeRoute.title}
             poster={activeRoute.poster}
+            episodes={activeRoute.episodes}
+            initialServerIndex={activeRoute.initialServerIndex}
+            appSettings={appSettings}
             onBack={popRoute}
             onOpenSettings={() => switchTopTab('settings')}
+            onSwitchEpisode={handleSwitchEpisodeInPlayer}
           />
         )}
       </main>
 
-      {/* Mobile Fixed Bottom Navigation (compact 56px + header 48px = 104px < 15% cap) */}
+      {/* Mobile Fixed Bottom Navigation */}
       <nav className="fixed bottom-0 inset-x-0 z-40 h-14 pb-safe border-t border-white/10 bg-[#0B0F0E]/95 backdrop-blur-md md:hidden">
         <div className="grid h-full grid-cols-4 items-center">
           {(
             [
               { id: 'home', label: 'Home', icon: Home },
               { id: 'search', label: 'Search', icon: Search },
-              { id: 'library', label: 'Watchlist', icon: Bookmark },
+              { id: 'library', label: 'Library', icon: Bookmark },
               { id: 'settings', label: 'Settings', icon: Settings },
             ] as const
           ).map((tab) => {
@@ -282,7 +329,7 @@ export function App() {
                 key={tab.id}
                 type="button"
                 onClick={() => switchTopTab(tab.id)}
-                className={`flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+                className={`flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
                   active ? 'text-[#22C55E]' : 'text-neutral-400'
                 }`}
               >
