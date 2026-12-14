@@ -1,7 +1,109 @@
 export const DEFAULT_PROXY_URL = 'https://corsproxy.io/?';
 
+export type ProxyUrlBuilder = (url: string) => string;
+
+export const PROXIES: ProxyUrlBuilder[] = [
+  (url: string) => `https://corsproxy.io/?${encodeURIComponent(url)}`,
+  (url: string) => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+  (url: string) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`,
+];
+
+export const DEFAULT_PROXY_TEMPLATES_TEXT = [
+  'https://corsproxy.io/?{url}',
+  'https://api.allorigins.win/raw?url={url}',
+  'https://api.codetabs.com/v1/proxy?quest={url}',
+].join('\n');
+
+const STORAGE_KEYS = {
+  LAST_PROXY_INDEX: 'spidy_proxy_last_idx_v1',
+  CUSTOM_PROXY_LIST: 'spidy_proxy_list_v1',
+} as const;
+
 let activeProxyBase = DEFAULT_PROXY_URL;
-const blockedProxies = new Set<string>();
+
+function safeGetStorage(key: string): string | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetStorage(key: string, value: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(key, value);
+  } catch {
+    // ignore quota / SSR errors
+  }
+}
+
+export function getLastWorkingProxyIndex(total = PROXIES.length): number {
+  const raw = safeGetStorage(STORAGE_KEYS.LAST_PROXY_INDEX);
+  const parsed = raw !== null ? Number(raw) : 0;
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed >= Math.max(1, total)) {
+    return 0;
+  }
+  return parsed;
+}
+
+export function setLastWorkingProxyIndex(idx: number): void {
+  if (Number.isInteger(idx) && idx >= 0) {
+    safeSetStorage(STORAGE_KEYS.LAST_PROXY_INDEX, String(idx));
+  }
+}
+
+export function parseProxyListText(rawText: string): ProxyUrlBuilder[] {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => Boolean(l) && !l.startsWith('#'));
+
+  if (lines.length === 0) return PROXIES;
+
+  const valid = lines.filter((line) => /^https?:\/\//i.test(line));
+  if (valid.length === 0) return PROXIES;
+
+  return valid.map((template) => {
+    if (template.includes('{url}')) {
+      return (u: string) => template.replace(/\{url\}/g, encodeURIComponent(u));
+    }
+    return (u: string) => `${template}${encodeURIComponent(u)}`;
+  });
+}
+
+export function getCustomProxyListText(): string {
+  return safeGetStorage(STORAGE_KEYS.CUSTOM_PROXY_LIST) || '';
+}
+
+export function saveCustomProxyListText(rawText: string): string {
+  const cleaned = rawText.trim();
+  safeSetStorage(STORAGE_KEYS.CUSTOM_PROXY_LIST, cleaned);
+  setLastWorkingProxyIndex(0);
+  return cleaned;
+}
+
+export function getActiveProxies(): ProxyUrlBuilder[] {
+  const custom = getCustomProxyListText();
+  if (custom) {
+    return parseProxyListText(custom);
+  }
+  if (
+    activeProxyBase &&
+    activeProxyBase !== DEFAULT_PROXY_URL &&
+    !isDirectMode(activeProxyBase)
+  ) {
+    return [
+      (u: string) =>
+        activeProxyBase.includes('{url}')
+          ? activeProxyBase.replace(/\{url\}/g, encodeURIComponent(u))
+          : `${activeProxyBase}${encodeURIComponent(u)}`,
+      ...PROXIES,
+    ];
+  }
+  return PROXIES;
+}
 
 export function getProxyBase(): string {
   return activeProxyBase;
@@ -10,7 +112,6 @@ export function getProxyBase(): string {
 export function setProxyBase(nextBase: string): void {
   const trimmed = nextBase.trim();
   activeProxyBase = trimmed || DEFAULT_PROXY_URL;
-  blockedProxies.clear();
 }
 
 export function isDirectMode(proxyBase = activeProxyBase): boolean {
@@ -18,8 +119,15 @@ export function isDirectMode(proxyBase = activeProxyBase): boolean {
   return low === 'direct' || low === 'none';
 }
 
-export const px = (url: string): string =>
-  isDirectMode(activeProxyBase) ? url : activeProxyBase + encodeURIComponent(url);
+export function pxUrl(url: string, indexOverride?: number): string {
+  if (isDirectMode(activeProxyBase)) return url;
+  const builders = getActiveProxies();
+  const idx =
+    typeof indexOverride === 'number' && indexOverride >= 0 && indexOverride < builders.length
+      ? indexOverride
+      : getLastWorkingProxyIndex(builders.length);
+  return builders[idx](url);
+}
 
 export class ProxyFetchError extends Error {
   readonly isProxyDown: boolean;
@@ -43,102 +151,91 @@ async function fetchSingle(
   timeoutMs: number
 ): Promise<Response> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const externalSignal = init.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(requestUrl, {
       ...init,
-      signal: init.signal || controller.signal,
+      signal: controller.signal,
     });
   } finally {
-    window.clearTimeout(timer);
+    globalThis.clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
+}
+
+/**
+ * Tries each configured proxy in order starting from the last working proxy index,
+ * with an 8s AbortController timeout per attempt.
+ * Returns the first `ok` Response, remembers the working index, or throws Error('ALL_PROXIES_FAILED').
+ */
+export async function px(url: string, init: RequestInit = {}): Promise<Response> {
+  const builders = getActiveProxies();
+  const total = builders.length;
+  const startIdx = getLastWorkingProxyIndex(total);
+
+  for (let offset = 0; offset < total; offset++) {
+    const idx = (startIdx + offset) % total;
+    const proxiedUrl = builders[idx](url);
+    try {
+      const res = await fetchSingle(proxiedUrl, init, 8000);
+      if (res.ok) {
+        setLastWorkingProxyIndex(idx);
+        return res;
+      }
+    } catch {
+      // try next proxy in list
+    }
+  }
+
+  throw new Error('ALL_PROXIES_FAILED');
 }
 
 export async function fetchWithProxy(
   url: string,
   init?: RequestInit & { timeoutMs?: number }
 ): Promise<Response> {
-  const { timeoutMs = 12_000, ...fetchInit } = init || {};
+  const { timeoutMs = 8000, ...fetchInit } = init || {};
 
-  // 1. Direct CORS mode (explicitly selected, or proxy already known to return 403/401)
-  const skipProxyFirst = isDirectMode(activeProxyBase) || blockedProxies.has(activeProxyBase);
-
-  let proxyFailureReason = '';
-
-  if (!skipProxyFirst) {
+  if (!isDirectMode(activeProxyBase)) {
     try {
-      const proxyRes = await fetchSingle(px(url), fetchInit, timeoutMs);
-      if (proxyRes.ok) {
-        return proxyRes;
-      }
-
-      if (
-        proxyRes.status === 403 ||
-        proxyRes.status === 401 ||
-        proxyRes.status === 429 ||
-        proxyRes.status === 408 ||
-        proxyRes.status >= 500
-      ) {
-        if (proxyRes.status === 403 || proxyRes.status === 401) {
-          blockedProxies.add(activeProxyBase);
-        }
-        let hint = `HTTP ${proxyRes.status}`;
-        try {
-          const body = await proxyRes.text();
-          if (body.includes('keyless_legacy_url')) {
-            hint = 'HTTP 403 (corsproxy.io requires an API key)';
-          }
-        } catch {
-          // ignore body read error
-        }
-        proxyFailureReason = hint;
-      } else {
-        throw new Error(`HTTP ${proxyRes.status} ${proxyRes.statusText || 'Request failed'} for ${url}`);
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        proxyFailureReason = `Timed out after ${Math.round(timeoutMs / 1000)}s`;
-      } else if (err instanceof TypeError) {
-        proxyFailureReason = err.message;
-      } else {
-        throw err;
-      }
+      return await px(url, fetchInit);
+    } catch {
+      // Fallback once to direct CORS fetch (Archive.org, Cinemeta, jsDelivr, GitHub raw)
     }
-  } else if (blockedProxies.has(activeProxyBase)) {
-    proxyFailureReason = 'HTTP 403 from proxy';
   }
 
-  // 2. Fallback to direct CORS fetch (works seamlessly for Archive.org, Cinemeta, IPTV-org, jsDelivr, GitHub raw)
   try {
     const directRes = await fetchSingle(url, fetchInit, timeoutMs);
-    if (!directRes.ok) {
-      throw new Error(`HTTP ${directRes.status} ${directRes.statusText || 'Request failed'} for ${url}`);
+    if (directRes.ok) {
+      return directRes;
     }
-    return directRes;
+    throw new Error(`HTTP ${directRes.status} ${directRes.statusText || 'Request failed'} for ${url}`);
   } catch (directErr) {
     if (directErr instanceof Error && directErr.message.startsWith('HTTP ')) {
       throw directErr;
     }
-
+    const reason =
+      directErr instanceof Error ? directErr.message : 'CORS or network failure';
     if (isDirectMode(activeProxyBase)) {
-      const reason =
-        directErr instanceof DOMException && directErr.name === 'AbortError'
-          ? `Timed out after ${Math.round(timeoutMs / 1000)}s`
-          : directErr instanceof Error
-            ? directErr.message
-            : 'CORS or network failure';
       throw new ProxyFetchError(
         `Proxy down, change in Settings (Direct CORS blocked: ${reason})`,
         url,
         true
       );
     }
-
-    const detail =
-      proxyFailureReason ||
-      (directErr instanceof Error ? directErr.message : 'Proxy unreachable');
     throw new ProxyFetchError(
-      `Proxy down, change in Settings (${detail})`,
+      `ALL_PROXIES_FAILED (${reason})`,
       url,
       true
     );
@@ -163,5 +260,31 @@ export async function fetchJsonWithProxy<T = unknown>(
       url,
       true
     );
+  }
+}
+
+export async function checkProxyLatency(
+  testUrl = 'https://httpbin.org/get'
+): Promise<{
+  ok: boolean;
+  ms: number;
+  proxyIndex: number;
+  error?: string;
+}> {
+  const start = Date.now();
+  try {
+    await px(testUrl);
+    return {
+      ok: true,
+      ms: Date.now() - start,
+      proxyIndex: getLastWorkingProxyIndex(getActiveProxies().length),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      ms: Date.now() - start,
+      proxyIndex: getLastWorkingProxyIndex(getActiveProxies().length),
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }

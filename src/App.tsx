@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Bookmark,
   Home,
   Moon,
@@ -7,6 +8,7 @@ import {
   Settings,
   ShieldCheck,
   Sun,
+  X,
 } from 'lucide-react';
 import {
   getActiveProviderId,
@@ -16,15 +18,23 @@ import {
   seedDefaultPluginsIfNeeded,
   setActiveProviderId,
 } from '@/lib/db';
+import { hydrateAllPluginHealth } from '@/lib/health';
 import {
   DEFAULT_APP_SETTINGS,
   resolveEffectiveDark,
   validateDirectStreamUrl,
   type AppSettings,
 } from '@/lib/playerPreferences';
-import { resolveEnabledProviders } from '@/lib/plugins';
+import { onPluginAutoDisabled, resolveEnabledProviders } from '@/lib/plugins';
 import { runFullSafetyScanAndHeal } from '@/lib/securityGuard';
-import type { HistoryEntry, MediaItem, Provider } from '@/lib/types';
+import type {
+  HistoryEntry,
+  InstalledPlugin,
+  MediaItem,
+  PluginHealth,
+  PluginStatus,
+  Provider,
+} from '@/lib/types';
 import { HomePage } from '@/pages/HomePage';
 import { SearchPage } from '@/pages/SearchPage';
 import { DetailsPage } from '@/pages/DetailsPage';
@@ -64,9 +74,13 @@ function readInitialTab(): RouteState {
 export function App() {
   const [routeStack, setRouteStack] = useState<RouteState[]>(() => [readInitialTab()]);
   const [providers, setProviders] = useState<Provider[]>([]);
-  const [pluginErrors, setPluginErrors] = useState<
-    Array<{ internalName: string; name: string; error: string }>
+  const [skippedPlugins, setSkippedPlugins] = useState<
+    Array<{ plugin: InstalledPlugin; health: PluginHealth }>
   >([]);
+  const [pluginErrors, setPluginErrors] = useState<
+    Array<{ internalName: string; name: string; status?: PluginStatus; error: string }>
+  >([]);
+  const [disabledToast, setDisabledToast] = useState<string | null>(null);
   const [activeProviderId, setActiveProvIdState] = useState<string>('');
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [systemDark, setSystemDark] = useState<boolean>(() =>
@@ -79,14 +93,16 @@ export function App() {
   const reloadProviders = useCallback(async () => {
     const [, , loadedSettings] = await Promise.all([
       loadProxyUrl(),
-      runFullSafetyScanAndHeal(false).catch(() => null),
+      hydrateAllPluginHealth(),
       loadAppSettings().catch(() => DEFAULT_APP_SETTINGS),
     ]);
+    void runFullSafetyScanAndHeal(false).catch(() => null);
     setAppSettings(loadedSettings);
 
     const installed = await seedDefaultPluginsIfNeeded([]);
-    const { providers: resolved, errors } = await resolveEnabledProviders(installed);
+    const { providers: resolved, skipped, errors } = await resolveEnabledProviders(installed);
     setProviders(resolved);
+    setSkippedPlugins(skipped);
     setPluginErrors(errors);
 
     const savedId = await getActiveProviderId();
@@ -102,6 +118,13 @@ export function App() {
 
   useEffect(() => {
     void reloadProviders();
+    const unsub = onPluginAutoDisabled(({ name, detail }) => {
+      setDisabledToast(
+        `Plugin "${name}" was auto-disabled after 3 consecutive crashes (${detail}).`
+      );
+      void reloadProviders();
+    });
+    return unsub;
   }, [reloadProviders]);
 
   useEffect(() => {
@@ -339,6 +362,26 @@ export function App() {
 
       {/* Main Content */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-20 sm:px-6 md:pb-10">
+        {disabledToast && (
+          <div
+            role="status"
+            className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+              <span className="truncate font-medium">{disabledToast}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDisabledToast(null)}
+              aria-label="Dismiss notification"
+              className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg hover:bg-amber-500/20 shrink-0"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         {booting ? (
           <div className="py-12 text-center text-sm text-slate-500 dark:text-neutral-400">
             Loading extensions &amp; settings...
@@ -347,6 +390,7 @@ export function App() {
           <HomePage
             providers={providers}
             activeProvider={activeProvider}
+            skippedPlugins={skippedPlugins}
             pluginErrors={pluginErrors}
             isDark={isDark}
             onToggleTheme={() => void handleToggleQuickTheme()}
@@ -359,6 +403,7 @@ export function App() {
         ) : activeRoute.page === 'search' ? (
           <SearchPage
             providers={providers}
+            skippedPlugins={skippedPlugins}
             onOpenDetails={handleOpenDetails}
             onOpenSettings={() => switchTopTab('settings')}
           />

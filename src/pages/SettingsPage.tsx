@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
   Check,
+  Copy,
   Database,
+  Download,
+  FlaskConical,
   Link2,
   Monitor,
   Moon,
@@ -33,16 +37,34 @@ import {
   uninstallPlugin,
 } from '@/lib/db';
 import {
-  PLAYBACK_SPEEDS,
-  SEEK_STEPS,
-  type AppSettings,
-  type AspectMode,
-  type DecoderMode,
-  type PreferredQuality,
-  type ThemeMode,
-} from '@/lib/playerPreferences';
-import { clearPluginCache, isValidJsDelivrPluginUrl } from '@/lib/plugins';
-import { DEFAULT_PROXY_URL } from '@/lib/proxy';
+  buildDiagnosticsExport,
+  getAllPluginHealth,
+  getDiagnosticErrors,
+  getStatusBadgeMeta,
+  hydrateAllPluginHealth,
+  subscribeHealthUpdates,
+} from '@/lib/health';
+import {
+  loadPlayerPrefs,
+  resetPlayerPrefs,
+  savePlayerPrefs,
+  type PlayerAspect,
+  type PlayerPrefs,
+  type PlayerType,
+} from '@/lib/playerPrefs';
+import { type AppSettings, type ThemeMode } from '@/lib/playerPreferences';
+import {
+  clearPluginCache,
+  isValidJsDelivrPluginUrl,
+  testPluginProvider,
+} from '@/lib/plugins';
+import {
+  checkProxyLatency,
+  DEFAULT_PROXY_TEMPLATES_TEXT,
+  DEFAULT_PROXY_URL,
+  getCustomProxyListText,
+  saveCustomProxyListText,
+} from '@/lib/proxy';
 import {
   clearSecurityIncidents,
   getQuarantinedPluginNames,
@@ -51,10 +73,22 @@ import {
   type SafetyScanReport,
   type SecurityIncident,
 } from '@/lib/securityGuard';
-import type { InstalledPlugin, RepoPlugin, StoredRepo } from '@/lib/types';
+import {
+  API_VERSION,
+  type InstalledPlugin,
+  type PluginHealth,
+  type RepoPlugin,
+  type StoredRepo,
+} from '@/lib/types';
 import { ErrorBanner } from '@/components/PosterCard';
 
-type SettingsSectionFilter = 'all' | 'player' | 'extensions' | 'security' | 'storage';
+type SettingsSectionFilter =
+  | 'all'
+  | 'player'
+  | 'extensions'
+  | 'diagnostics'
+  | 'security'
+  | 'storage';
 
 export const SettingsPage: React.FC<{
   appSettings: AppSettings;
@@ -65,10 +99,12 @@ export const SettingsPage: React.FC<{
   const [activeFilter, setActiveFilter] = useState<SettingsSectionFilter>('all');
   const [settingsSavedNotice, setSettingsSavedNotice] = useState<string | null>(null);
 
+  const [playerPrefs, setPlayerPrefs] = useState<PlayerPrefs>(() => loadPlayerPrefs());
   const [networkUrlInput, setNetworkUrlInput] = useState('');
   const [networkUrlError, setNetworkUrlError] = useState<string | null>(null);
 
   const [proxyInput, setProxyInput] = useState(DEFAULT_PROXY_URL);
+  const [proxyListText, setProxyListText] = useState(() => getCustomProxyListText());
   const [proxyStatus, setProxyStatus] = useState<string | null>(null);
 
   const [repoUrlInput, setRepoUrlInput] = useState('');
@@ -77,7 +113,23 @@ export const SettingsPage: React.FC<{
 
   const [repos, setRepos] = useState<StoredRepo[]>([]);
   const [installed, setInstalled] = useState<InstalledPlugin[]>([]);
+  const [healthMap, setHealthMap] = useState<Record<string, PluginHealth>>(() =>
+    getAllPluginHealth()
+  );
   const [pluginActionError, setPluginActionError] = useState<string | null>(null);
+  const [testingPluginId, setTestingPluginId] = useState<string | null>(null);
+  const [testingAll, setTestingAll] = useState(false);
+  const [testAllSummary, setTestAllSummary] = useState<string | null>(null);
+  const [copiedPluginId, setCopiedPluginId] = useState<string | null>(null);
+
+  const [proxyChecking, setProxyChecking] = useState(false);
+  const [proxyCheckResult, setProxyCheckResult] = useState<{
+    ok: boolean;
+    ms: number;
+    proxyIndex: number;
+    error?: string;
+  } | null>(null);
+  const [diagExportNotice, setDiagExportNotice] = useState<string | null>(null);
 
   const [scanning, setScanning] = useState(false);
   const [scanReport, setScanReport] = useState<SafetyScanReport | null>(null);
@@ -86,32 +138,50 @@ export const SettingsPage: React.FC<{
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
 
   const loadAll = async () => {
-    const [pUrl, repoList, pluginList, incidentList, quarantinedList] = await Promise.all([
-      loadProxyUrl(),
-      getRepos(),
-      getInstalledPlugins(),
-      getSecurityIncidents(),
-      getQuarantinedPluginNames(),
-    ]);
+    const [pUrl, repoList, pluginList, incidentList, quarantinedList, hMap] =
+      await Promise.all([
+        loadProxyUrl(),
+        getRepos(),
+        getInstalledPlugins(),
+        getSecurityIncidents(),
+        getQuarantinedPluginNames(),
+        hydrateAllPluginHealth(),
+      ]);
     setProxyInput(pUrl);
+    setProxyListText(getCustomProxyListText());
     setRepos(repoList);
     setInstalled(pluginList);
     setIncidents(incidentList);
     setQuarantined(quarantinedList);
+    setHealthMap(hMap);
   };
 
   useEffect(() => {
     void loadAll();
+    const unsub = subscribeHealthUpdates(() => {
+      setHealthMap(getAllPluginHealth());
+    });
+    return unsub;
   }, []);
 
-  const updatePlayerSetting = async <K extends keyof AppSettings>(
+  const flashSaved = (msg = 'Preferences saved') => {
+    setSettingsSavedNotice(msg);
+    window.setTimeout(() => setSettingsSavedNotice(null), 2000);
+  };
+
+  const updateAppSetting = async <K extends keyof AppSettings>(
     key: K,
     value: AppSettings[K]
   ) => {
     const updated = await saveAppSettings({ [key]: value });
     onSettingsChange(updated);
-    setSettingsSavedNotice('Preferences saved');
-    window.setTimeout(() => setSettingsSavedNotice(null), 2000);
+    flashSaved();
+  };
+
+  const updatePref = <K extends keyof PlayerPrefs>(key: K, value: PlayerPrefs[K]) => {
+    const updated = savePlayerPrefs({ [key]: value });
+    setPlayerPrefs(updated);
+    flashSaved();
   };
 
   const handleRunSafetyScan = async () => {
@@ -131,10 +201,15 @@ export const SettingsPage: React.FC<{
   const handleSaveProxy = async (e: React.FormEvent) => {
     e.preventDefault();
     const saved = await saveProxyUrl(proxyInput);
+    saveCustomProxyListText(proxyListText);
     setProxyInput(saved);
     clearPluginCache();
     clearContentCache();
-    setProxyStatus(`Saved proxy: ${saved}`);
+    setProxyStatus(
+      proxyListText.trim()
+        ? 'Saved custom proxy list & fallback configuration.'
+        : `Saved proxy: ${saved}`
+    );
     window.setTimeout(() => setProxyStatus(null), 3000);
   };
 
@@ -161,9 +236,9 @@ export const SettingsPage: React.FC<{
 
   const handleInstall = async (plugin: RepoPlugin, repoUrl: string, builtIn = false) => {
     setPluginActionError(null);
-    if (plugin.apiVersion > 1) {
+    if (plugin.apiVersion > API_VERSION) {
       setPluginActionError(
-        `Cannot install "${plugin.name}": apiVersion ${plugin.apiVersion} exceeds supported apiVersion 1.`
+        `Cannot install "${plugin.name}": apiVersion ${plugin.apiVersion} exceeds supported API_VERSION ${API_VERSION}.`
       );
       return;
     }
@@ -190,22 +265,123 @@ export const SettingsPage: React.FC<{
 
   const handleToggleEnabled = async (plugin: InstalledPlugin) => {
     setPluginActionError(null);
-    if (plugin.apiVersion > 1) {
+    if (plugin.apiVersion > API_VERSION) {
       setPluginActionError(
-        `Plugin "${plugin.name}" requires apiVersion ${plugin.apiVersion} (max supported: 1).`
+        `Plugin "${plugin.name}" requires API v${plugin.apiVersion} (app supports API v${API_VERSION}).`
       );
       return;
     }
-    await setPluginEnabled(plugin.internalName, !plugin.enabled);
+    const currentHealth = healthMap[plugin.internalName];
+    const currentlyDisabled = !plugin.enabled || currentHealth?.status === 'disabled';
+    await setPluginEnabled(plugin.internalName, currentlyDisabled);
+    clearPluginCache(plugin.internalName);
     clearContentCache();
     await loadAll();
     await onPluginsChanged();
   };
 
-  const installedMap = new Map(installed.map((p) => [p.internalName, p]));
+  const handleTestPlugin = async (plugin: InstalledPlugin) => {
+    if (testingPluginId || testingAll) return;
+    setTestingPluginId(plugin.internalName);
+    setPluginActionError(null);
+    try {
+      await testPluginProvider(plugin);
+      await loadAll();
+      await onPluginsChanged();
+    } finally {
+      setTestingPluginId(null);
+    }
+  };
 
+  const handleTestAllPlugins = async () => {
+    if (testingAll || installed.length === 0) return;
+    setTestingAll(true);
+    setTestAllSummary(null);
+    let okCount = 0;
+    let failCount = 0;
+
+    try {
+      for (const plugin of installed) {
+        setTestingPluginId(plugin.internalName);
+        const result = await testPluginProvider(plugin);
+        if (result.status === 'ok') okCount++;
+        else failCount++;
+        setHealthMap(getAllPluginHealth());
+      }
+      setTestAllSummary(`${okCount} ok / ${failCount} failed`);
+      await loadAll();
+      await onPluginsChanged();
+    } finally {
+      setTestingPluginId(null);
+      setTestingAll(false);
+    }
+  };
+
+  const handleCopyPluginError = async (plugin: InstalledPlugin, health?: PluginHealth) => {
+    const payload = JSON.stringify(
+      {
+        plugin: plugin.internalName,
+        status: health?.status || 'untested',
+        detail: health?.detail || '',
+        appVersion: API_VERSION,
+        ts: Date.now(),
+      },
+      null,
+      2
+    );
+    try {
+      await navigator.clipboard?.writeText(payload);
+    } catch {
+      // clipboard blocked fallback ignored
+    }
+    setCopiedPluginId(plugin.internalName);
+    window.setTimeout(() => {
+      setCopiedPluginId((cur) => (cur === plugin.internalName ? null : cur));
+    }, 2000);
+  };
+
+  const handleRunProxyCheck = async () => {
+    if (proxyChecking) return;
+    setProxyChecking(true);
+    try {
+      const res = await checkProxyLatency('https://httpbin.org/get');
+      setProxyCheckResult(res);
+    } finally {
+      setProxyChecking(false);
+    }
+  };
+
+  const handleExportDiagnostics = async () => {
+    const json = buildDiagnosticsExport(installed);
+    try {
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `spidy-diagnostics-${Date.now()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      // fallback copy to clipboard
+    }
+    try {
+      await navigator.clipboard?.writeText(json);
+    } catch {
+      // ignore clipboard errors
+    }
+    setDiagExportNotice(
+      `Exported diagnostics (${installed.length} plugins, ${getDiagnosticErrors().length} runtime errors).`
+    );
+    window.setTimeout(() => setDiagExportNotice(null), 3500);
+  };
+
+  const installedMap = new Map(installed.map((p) => [p.internalName, p]));
   const showSection = (sec: Exclude<SettingsSectionFilter, 'all'>) =>
     activeFilter === 'all' || activeFilter === sec;
+
+  const diagnosticErrors = getDiagnosticErrors();
 
   return (
     <div className="space-y-6 pb-10">
@@ -213,10 +389,10 @@ export const SettingsPage: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Settings &amp; Pro Player Suite
+            Settings &amp; Diagnostics
           </h1>
           <p className="text-xs text-slate-500 dark:text-neutral-400">
-            Appearance (Dark/Light), Pro playback controls, audio tracks/boost/sync, decoding, extensions, security, and storage.
+            Player engine preferences, external Android launchers, plugin health, proxy overrides, and diagnostics.
           </p>
         </div>
         {settingsSavedNotice && (
@@ -231,10 +407,11 @@ export const SettingsPage: React.FC<{
         {(
           [
             { id: 'all', label: 'All Settings' },
-            { id: 'player', label: 'Theme & Player' },
+            { id: 'player', label: 'Player & Theme' },
             { id: 'extensions', label: 'Extensions' },
-            { id: 'security', label: 'Security & Proxy' },
-            { id: 'storage', label: 'Storage & Reset' },
+            { id: 'diagnostics', label: 'Diagnostics & Proxy' },
+            { id: 'security', label: 'Security' },
+            { id: 'storage', label: 'Storage' },
           ] as const
         ).map((tab) => (
           <button
@@ -252,96 +429,83 @@ export const SettingsPage: React.FC<{
         ))}
       </div>
 
-      {/* 1. Theme, Network Stream & Pro Player Settings */}
+      {/* B4. Mobile-first Dark Player Settings */}
       {showSection('player') && (
         <>
-          <section className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-5 space-y-5 shadow-sm dark:shadow-none">
-            <div className="flex items-center gap-2.5">
-              <Sliders className="h-5 w-5 text-[#16A34A] dark:text-[#22C55E]" />
-              <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                  Appearance, Decoder &amp; Pro Player Preferences
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-neutral-400">
-                  Inspired by VLC, MX Player, Next Player, Nova, Just Player, KMPlayer, MPV, and BSPlayer.
-                </p>
-              </div>
-            </div>
-
-            {/* Theme Mode Selector */}
-            <div className="space-y-2">
-              <label className="block text-xs font-medium text-slate-700 dark:text-neutral-300">
-                App Theme (Dark / Light / System)
-              </label>
-              <div className="grid grid-cols-3 gap-2 max-w-md">
-                {(
-                  [
-                    { id: 'dark', label: 'Dark', icon: Moon },
-                    { id: 'light', label: 'Light', icon: Sun },
-                    { id: 'system', label: 'System', icon: Monitor },
-                  ] as const
-                ).map((mode) => {
-                  const Icon = mode.icon;
-                  const active = appSettings.themeMode === mode.id;
-                  return (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      data-testid={`theme-mode-${mode.id}`}
-                      onClick={() => void updatePlayerSetting('themeMode', mode.id as ThemeMode)}
-                      className={`min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors ${
-                        active
-                          ? 'bg-[#16A34A] text-white'
-                          : 'border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] text-slate-700 dark:text-neutral-300'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" />
-                      <span>{mode.label}</span>
-                    </button>
-                  );
-                })}
+          <section
+            data-testid="settings-player-section"
+            className="rounded-2xl border border-white/10 bg-[#121816] text-white p-5 space-y-5 shadow-md"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Sliders className="h-5 w-5 text-[#22C55E]" />
+                <div>
+                  <h2 className="text-base font-semibold text-white">Player Preferences</h2>
+                  <p className="text-xs text-neutral-400">
+                    Powered by hls.js &amp; native HTML5 controls with mobile external player intents.
+                  </p>
+                </div>
               </div>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              {/* Default Playback Speed */}
+              {/* Player Type */}
               <div className="space-y-2">
-                <label className="block text-xs font-medium text-slate-700 dark:text-neutral-300">
-                  Default Playback Speed (0.25x – 3.0x)
+                <label
+                  htmlFor="pref-player-type"
+                  className="block text-xs font-medium text-neutral-300"
+                >
+                  Default Player
                 </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {PLAYBACK_SPEEDS.map((spd) => (
-                    <button
-                      key={spd}
-                      type="button"
-                      onClick={() => void updatePlayerSetting('defaultPlaybackSpeed', spd)}
-                      className={`min-h-[38px] rounded-xl px-2.5 text-xs font-mono-tabular font-semibold transition-colors ${
-                        appSettings.defaultPlaybackSpeed === spd
-                          ? 'bg-[#16A34A] text-white'
-                          : 'border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] text-slate-700 dark:text-neutral-300'
-                      }`}
-                    >
-                      {spd}x
-                    </button>
-                  ))}
-                </div>
+                <select
+                  id="pref-player-type"
+                  value={playerPrefs.playerType}
+                  onChange={(e) => updatePref('playerType', e.target.value as PlayerType)}
+                  className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#0B0F0E] px-3 text-xs font-medium text-white focus:border-[#22C55E] focus:outline-none"
+                >
+                  <option value="builtin">Built-in Pro Player (hls.js)</option>
+                  <option value="vlc">VLC (org.videolan.vlc · Mobile)</option>
+                  <option value="mx">MX Player (com.mxtech.videoplayer.ad · Mobile)</option>
+                  <option value="mpv">MPV (is.xyz.mpv · Mobile)</option>
+                  <option value="just">Just Player (com.brouken.player · Mobile)</option>
+                </select>
               </div>
 
-              {/* Seek Step Interval */}
+              {/* Aspect Mode */}
               <div className="space-y-2">
-                <label className="block text-xs font-medium text-slate-700 dark:text-neutral-300">
-                  Skip / Double-Tap Interval
+                <label
+                  htmlFor="pref-aspect"
+                  className="block text-xs font-medium text-neutral-300"
+                >
+                  Video Aspect Ratio
+                </label>
+                <select
+                  id="pref-aspect"
+                  value={playerPrefs.aspect}
+                  onChange={(e) => updatePref('aspect', e.target.value as PlayerAspect)}
+                  className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#0B0F0E] px-3 text-xs font-medium text-white focus:border-[#22C55E] focus:outline-none"
+                >
+                  <option value="fit">Fit (Contain)</option>
+                  <option value="cover">Cover (Zoom)</option>
+                  <option value="fill">Fill (Stretch)</option>
+                </select>
+              </div>
+
+              {/* Seek Seconds */}
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-neutral-300">
+                  Double-Tap &amp; Arrow Seek ({playerPrefs.seekSec}s)
                 </label>
                 <div className="flex flex-wrap gap-1.5">
-                  {SEEK_STEPS.map((sec) => (
+                  {[5, 10, 15, 30].map((sec) => (
                     <button
                       key={sec}
                       type="button"
-                      onClick={() => void updatePlayerSetting('seekStepSec', sec)}
+                      onClick={() => updatePref('seekSec', sec)}
                       className={`min-h-[38px] rounded-xl px-3 text-xs font-mono-tabular font-semibold transition-colors ${
-                        appSettings.seekStepSec === sec
+                        playerPrefs.seekSec === sec
                           ? 'bg-[#16A34A] text-white'
-                          : 'border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] text-slate-700 dark:text-neutral-300'
+                          : 'border border-white/10 bg-[#0B0F0E] text-neutral-300'
                       }`}
                     >
                       {sec}s
@@ -350,167 +514,137 @@ export const SettingsPage: React.FC<{
                 </div>
               </div>
 
-              {/* Decoder Mode (MX Player / BSPlayer) */}
+              {/* Long-Press Hold Speed */}
               <div className="space-y-2">
-                <label
-                  htmlFor="settings-decoder-mode"
-                  className="block text-xs font-medium text-slate-700 dark:text-neutral-300"
-                >
-                  Decoder Engine (HW+ / Multi-Core SW)
+                <label className="block text-xs font-medium text-neutral-300">
+                  Long-Press Hold Speed ({playerPrefs.holdSpeed}x)
                 </label>
-                <select
-                  id="settings-decoder-mode"
-                  value={appSettings.decoderMode}
-                  onChange={(e) =>
-                    void updatePlayerSetting('decoderMode', e.target.value as DecoderMode)
-                  }
-                  className="min-h-[44px] w-full rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] px-3 text-xs font-medium text-slate-900 dark:text-white focus:border-[#16A34A] focus:outline-none"
-                >
-                  <option value="auto">Auto (HW+ with SW Fallback)</option>
-                  <option value="hw">Hardware (HW+ Accelerated)</option>
-                  <option value="sw">Software / Extension (SW Multi-Core)</option>
-                </select>
+                <div className="flex flex-wrap gap-1.5">
+                  {[1.5, 2, 2.5, 3].map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      onClick={() => updatePref('holdSpeed', spd)}
+                      className={`min-h-[38px] rounded-xl px-3 text-xs font-mono-tabular font-semibold transition-colors ${
+                        playerPrefs.holdSpeed === spd
+                          ? 'bg-[#16A34A] text-white'
+                          : 'border border-white/10 bg-[#0B0F0E] text-neutral-300'
+                      }`}
+                    >
+                      {spd}x
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              {/* Default Audio Boost (MX / VLC up to 200%) */}
+              {/* Buffer Length */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label
-                    htmlFor="settings-audio-boost"
-                    className="text-xs font-medium text-slate-700 dark:text-neutral-300"
+                    htmlFor="pref-buffer-sec"
+                    className="text-xs font-medium text-neutral-300"
                   >
-                    Default Audio Volume Boost
+                    HLS Max Buffer Length
                   </label>
-                  <span className="text-xs font-mono-tabular font-semibold text-[#15803D] dark:text-[#22C55E]">
-                    {appSettings.audioBoostPercent}%
+                  <span className="text-xs font-mono-tabular font-semibold text-[#22C55E]">
+                    {playerPrefs.bufferSec}s
                   </span>
                 </div>
                 <input
-                  id="settings-audio-boost"
+                  id="pref-buffer-sec"
                   type="range"
-                  min={100}
-                  max={200}
-                  step={10}
-                  value={appSettings.audioBoostPercent}
-                  onChange={(e) =>
-                    void updatePlayerSetting('audioBoostPercent', Number(e.target.value))
-                  }
+                  min={15}
+                  max={90}
+                  step={5}
+                  value={playerPrefs.bufferSec}
+                  onChange={(e) => updatePref('bufferSec', Number(e.target.value))}
                   className="w-full cursor-pointer accent-[#16A34A]"
                 />
               </div>
 
-              {/* Preferred Quality */}
+              {/* Subtitle Font Size */}
               <div className="space-y-2">
-                <label
-                  htmlFor="settings-preferred-quality"
-                  className="block text-xs font-medium text-slate-700 dark:text-neutral-300"
-                >
-                  Preferred Server Quality
-                </label>
-                <select
-                  id="settings-preferred-quality"
-                  value={appSettings.preferredQuality}
-                  onChange={(e) =>
-                    void updatePlayerSetting('preferredQuality', e.target.value as PreferredQuality)
-                  }
-                  className="min-h-[44px] w-full rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] px-3 text-xs font-medium text-slate-900 dark:text-white focus:border-[#16A34A] focus:outline-none"
-                >
-                  <option value="auto">Auto (First Working Server)</option>
-                  <option value="1080p">1080p Full HD / 4K / 8K</option>
-                  <option value="720p">720p HD</option>
-                  <option value="480p">480p Data Saver</option>
-                </select>
-              </div>
-
-              {/* Default Aspect Mode */}
-              <div className="space-y-2">
-                <label
-                  htmlFor="settings-aspect-mode"
-                  className="block text-xs font-medium text-slate-700 dark:text-neutral-300"
-                >
-                  Default Video Scaling / Aspect Ratio
-                </label>
-                <select
-                  id="settings-aspect-mode"
-                  value={appSettings.defaultAspectMode}
-                  onChange={(e) =>
-                    void updatePlayerSetting('defaultAspectMode', e.target.value as AspectMode)
-                  }
-                  className="min-h-[44px] w-full rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] px-3 text-xs font-medium text-slate-900 dark:text-white focus:border-[#16A34A] focus:outline-none"
-                >
-                  <option value="contain">Fit (Original Aspect)</option>
-                  <option value="cover">Zoom (Crop to Fill)</option>
-                  <option value="fill">Fill (Stretch Screen)</option>
-                  <option value="16:9">16:9 Widescreen</option>
-                  <option value="4:3">4:3 Classic</option>
-                </select>
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="pref-sub-size"
+                    className="text-xs font-medium text-neutral-300"
+                  >
+                    Subtitle Text Size
+                  </label>
+                  <span className="text-xs font-mono-tabular font-semibold text-[#22C55E]">
+                    {playerPrefs.subSize}px
+                  </span>
+                </div>
+                <input
+                  id="pref-sub-size"
+                  type="range"
+                  min={12}
+                  max={32}
+                  step={1}
+                  value={playerPrefs.subSize}
+                  onChange={(e) => updatePref('subSize', Number(e.target.value))}
+                  className="w-full cursor-pointer accent-[#16A34A]"
+                />
               </div>
             </div>
 
-            <div className="divide-y divide-slate-200 dark:divide-white/10 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E]">
+            {/* Auto Resume Switch */}
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-[#0B0F0E] px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-white">Auto-Resume Playback</p>
+                <p className="text-xs text-neutral-400">
+                  Offer Resume / Start over when saved progress exceeds 10 seconds.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={playerPrefs.autoResume}
+                aria-label="Auto-Resume Playback"
+                onClick={() => updatePref('autoResume', !playerPrefs.autoResume)}
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+                  playerPrefs.autoResume ? 'bg-[#16A34A]' : 'bg-white/15'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                    playerPrefs.autoResume ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          </section>
+
+          {/* Theme Mode Selector */}
+          <section className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-5 space-y-3 shadow-sm dark:shadow-none">
+            <label className="block text-sm font-semibold text-slate-900 dark:text-white">
+              App Theme (Dark / Light / System)
+            </label>
+            <div className="grid grid-cols-3 gap-2 max-w-md">
               {(
                 [
-                  {
-                    key: 'autoPlayNext',
-                    title: 'Auto-Play Next Episode',
-                    desc: 'Automatically start the next episode when the current one finishes.',
-                  },
-                  {
-                    key: 'rememberPosition',
-                    title: 'Remember Playback Position',
-                    desc: 'Resume movies and episodes from your last watched timestamp.',
-                  },
-                  {
-                    key: 'enableGestures',
-                    title: 'Gesture Controls (Double-Tap & Swipe)',
-                    desc: 'Double-tap seek, horizontal drag scrub, and brightness/volume swipes.',
-                  },
-                  {
-                    key: 'defaultSubtitlesEnabled',
-                    title: 'Auto-Enable Subtitles',
-                    desc: 'Automatically activate subtitle tracks when streams include captions.',
-                  },
-                  {
-                    key: 'backgroundPlay',
-                    title: 'Background Audio & Pop-up PiP',
-                    desc: 'Keep audio playing in background / Picture-in-Picture mode.',
-                  },
-                  {
-                    key: 'autoFrameRate',
-                    title: 'Auto Frame Rate & HDR Sync',
-                    desc: 'Match display refresh rate seamlessly for smooth cinema motion.',
-                  },
+                  { id: 'dark', label: 'Dark', icon: Moon },
+                  { id: 'light', label: 'Light', icon: Sun },
+                  { id: 'system', label: 'System', icon: Monitor },
                 ] as const
-              ).map((item) => {
-                const checked = appSettings[item.key];
+              ).map((mode) => {
+                const Icon = mode.icon;
+                const active = appSettings.themeMode === mode.id;
                 return (
-                  <div
-                    key={item.key}
-                    className="flex items-center justify-between gap-4 px-4 py-3"
+                  <button
+                    key={mode.id}
+                    type="button"
+                    data-testid={`theme-mode-${mode.id}`}
+                    onClick={() => void updateAppSetting('themeMode', mode.id as ThemeMode)}
+                    className={`min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-[#16A34A] text-white'
+                        : 'border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] text-slate-700 dark:text-neutral-300'
+                    }`}
                   >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-slate-900 dark:text-white">
-                        {item.title}
-                      </p>
-                      <p className="text-xs text-slate-500 dark:text-neutral-400">{item.desc}</p>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={checked}
-                      aria-label={item.title}
-                      onClick={() => void updatePlayerSetting(item.key, !checked)}
-                      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                        checked ? 'bg-[#16A34A]' : 'bg-slate-300 dark:bg-white/15'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
-                          checked ? 'translate-x-6' : 'translate-x-1'
-                        }`}
-                      />
-                    </button>
-                  </div>
+                    <Icon className="h-4 w-4" />
+                    <span>{mode.label}</span>
+                  </button>
                 );
               })}
             </div>
@@ -525,7 +659,7 @@ export const SettingsPage: React.FC<{
                   Direct Network Stream Player
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-neutral-400">
-                  Launch any HTTP/HTTPS video or HLS/DASH stream URL directly (VLC &amp; KMPlayer style).
+                  Launch any HTTP/HTTPS video or HLS (.m3u8) stream URL directly.
                 </p>
               </div>
             </div>
@@ -563,167 +697,7 @@ export const SettingsPage: React.FC<{
         </>
       )}
 
-      {/* 2. Security Shield & Network Proxy */}
-      {showSection('security') && (
-        <>
-          <section className="rounded-2xl border border-[#16A34A]/30 bg-white dark:bg-[#121816] p-5 space-y-4 shadow-sm dark:shadow-none">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#16A34A]/15 text-[#16A34A] dark:text-[#22C55E]">
-                  {scanReport?.overall === 'attention' || quarantined.length > 0 ? (
-                    <ShieldAlert className="h-5 w-5 text-amber-500 dark:text-amber-400" />
-                  ) : (
-                    <ShieldCheck className="h-5 w-5" />
-                  )}
-                </div>
-                <div>
-                  <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                    AI Security Shield &amp; Auto-Heal
-                  </h2>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-neutral-400">
-                    Scans remote JS plugins, repos, stream URLs, and local storage for malicious scripts or unsafe links and auto-repairs issues.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={scanning}
-                onClick={() => void handleRunSafetyScan()}
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#16A34A] px-4 text-xs font-semibold text-white hover:bg-[#15803D] disabled:opacity-50 whitespace-nowrap"
-              >
-                <RefreshCw className={`h-4 w-4 ${scanning ? 'animate-spin' : ''}`} />
-                <span>{scanning ? 'Scanning & Healing...' : 'Run Safety Scan & Auto-Heal'}</span>
-              </button>
-            </div>
-
-            {scanReport && (
-              <div className="space-y-2 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] p-3.5">
-                <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                  {scanReport.overall === 'clean'
-                    ? 'All checks passed — no malicious scripts or unsafe links detected.'
-                    : `Auto-Heal completed: ${scanReport.healedCount} repaired · ${scanReport.blockedCount} threat(s) quarantined.`}
-                </p>
-                <div className="divide-y divide-slate-200 dark:divide-white/10">
-                  {scanReport.checks.map((chk) => (
-                    <div
-                      key={chk.id}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
-                    >
-                      <span className="font-medium text-slate-700 dark:text-neutral-200">
-                        {chk.label}
-                      </span>
-                      <span
-                        className={
-                          chk.status === 'blocked'
-                            ? 'text-red-500 dark:text-red-300'
-                            : chk.status === 'healed'
-                              ? 'text-amber-600 dark:text-amber-300'
-                              : 'text-[#15803D] dark:text-[#22C55E]'
-                        }
-                      >
-                        {chk.detail}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {incidents.length > 0 && (
-              <div className="space-y-2 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-slate-700 dark:text-neutral-300">
-                    Recent Auto-Heal &amp; Quarantine Actions ({incidents.length})
-                  </p>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await clearSecurityIncidents();
-                      await loadAll();
-                    }}
-                    className="text-xs text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white"
-                  >
-                    Clear
-                  </button>
-                </div>
-                <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                  {incidents.slice(0, 6).map((inc) => (
-                    <div key={inc.id} className="text-[11px] text-slate-600 dark:text-neutral-400">
-                      <span className="font-semibold text-slate-800 dark:text-neutral-200">
-                        {inc.target}
-                      </span>{' '}
-                      — {inc.reason}{' '}
-                      <span className="text-[#15803D] dark:text-[#22C55E]">({inc.actionTaken})</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-
-          <section className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-5 space-y-3 shadow-sm dark:shadow-none">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white">CORS Proxy URL</h2>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-neutral-400">
-                External scrapes route through px(url). If corsproxy.io returns HTTP 403, the app automatically falls back to direct CORS or your custom proxy URL.
-              </p>
-            </div>
-
-            <form onSubmit={(e) => void handleSaveProxy(e)} className="flex flex-col gap-2 sm:flex-row">
-              <input
-                type="text"
-                value={proxyInput}
-                onChange={(e) => setProxyInput(e.target.value)}
-                placeholder="direct or https://corsproxy.io/?key=YOUR_KEY&url="
-                aria-label="Proxy URL"
-                className="min-h-[44px] flex-1 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] px-3 text-xs font-mono-tabular text-slate-900 dark:text-white focus:border-[#16A34A] focus:outline-none"
-              />
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="submit"
-                  className="min-h-[44px] rounded-xl bg-[#16A34A] px-4 text-xs font-semibold text-white hover:bg-[#15803D] whitespace-nowrap"
-                >
-                  Save Proxy
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const saved = await saveProxyUrl('direct');
-                    setProxyInput(saved);
-                    clearPluginCache();
-                    clearContentCache();
-                    setProxyStatus('Switched to Direct CORS mode (no third-party proxy).');
-                    window.setTimeout(() => setProxyStatus(null), 3000);
-                  }}
-                  className="min-h-[44px] rounded-xl border border-slate-200 dark:border-white/10 px-3 text-xs font-medium text-slate-700 dark:text-neutral-200 hover:bg-slate-100 dark:hover:bg-white/5 whitespace-nowrap"
-                >
-                  Direct (No 403)
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const saved = await saveProxyUrl(DEFAULT_PROXY_URL);
-                    setProxyInput(saved);
-                    clearPluginCache();
-                    clearContentCache();
-                    setProxyStatus('Reset to https://corsproxy.io/? (with auto CORS fallback)');
-                    window.setTimeout(() => setProxyStatus(null), 3000);
-                  }}
-                  className="min-h-[44px] rounded-xl border border-slate-200 dark:border-white/10 px-3 text-xs font-medium text-slate-600 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-white/5 whitespace-nowrap"
-                >
-                  Reset
-                </button>
-              </div>
-            </form>
-            {proxyStatus && (
-              <p className="text-xs text-[#15803D] dark:text-[#22C55E]">{proxyStatus}</p>
-            )}
-          </section>
-        </>
-      )}
-
-      {/* 3. Extensions */}
+      {/* A5. Extensions + Health Badges + Test / Test All / Copy Error */}
       {showSection('extensions') && (
         <>
           <section className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-5 space-y-4 shadow-sm dark:shadow-none">
@@ -734,7 +708,7 @@ export const SettingsPage: React.FC<{
                   Extensions · Add Repository
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-neutral-400">
-                  Paste an HTTPS repo JSON URL. Browser extensions require jsDelivr ES module URLs and apiVersion &lt;= 1; Android builds also execute .cs3 DEX plugins.
+                  Paste an HTTPS repo JSON URL. Client supports API v{API_VERSION} and jsDelivr ES modules.
                 </p>
               </div>
             </div>
@@ -764,9 +738,31 @@ export const SettingsPage: React.FC<{
           {pluginActionError && <ErrorBanner error={pluginActionError} />}
 
           <section className="space-y-3">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Installed Plugins ({installed.length})
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                  Installed Plugins ({installed.length})
+                </h2>
+                {testAllSummary && (
+                  <p
+                    data-testid="test-all-summary"
+                    className="text-xs font-mono-tabular font-semibold text-[#15803D] dark:text-[#22C55E]"
+                  >
+                    {testAllSummary}
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={testingAll || installed.length === 0}
+                onClick={() => void handleTestAllPlugins()}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#121816] px-3.5 text-xs font-semibold text-slate-900 dark:text-white hover:border-[#16A34A] disabled:opacity-40"
+              >
+                <FlaskConical className={`h-4 w-4 text-[#16A34A] dark:text-[#22C55E] ${testingAll ? 'animate-pulse' : ''}`} />
+                <span>{testingAll ? 'Testing...' : 'Test all'}</span>
+              </button>
+            </div>
 
             {installed.length === 0 ? (
               <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-6 text-center text-xs text-slate-500 dark:text-neutral-400">
@@ -774,45 +770,99 @@ export const SettingsPage: React.FC<{
               </div>
             ) : (
               <div className="divide-y divide-slate-200 dark:divide-white/10 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816]">
-                {installed.map((plugin) => (
-                  <div
-                    key={plugin.internalName}
-                    className="flex flex-wrap items-center justify-between gap-3 p-4"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                        {plugin.name}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-neutral-400">
-                        {plugin.internalName} · v{plugin.version} · API v{plugin.apiVersion} · {plugin.lang || 'en'}
-                      </p>
-                      <p className="mt-0.5 truncate text-[11px] font-mono-tabular text-slate-400 dark:text-neutral-500">
-                        {plugin.url}
-                      </p>
-                    </div>
+                {installed.map((plugin) => {
+                  const health = healthMap[plugin.internalName] || {
+                    status: plugin.apiVersion > API_VERSION
+                      ? 'api_too_new'
+                      : plugin.enabled
+                        ? 'untested'
+                        : 'disabled',
+                    fails: 0,
+                  };
+                  const badge = getStatusBadgeMeta(health.status);
+                  const isDisabled = !plugin.enabled || health.status === 'disabled';
+                  const isTestingThis = testingPluginId === plugin.internalName;
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleEnabled(plugin)}
-                        className={`min-h-[40px] rounded-xl px-3.5 text-xs font-semibold whitespace-nowrap ${
-                          plugin.enabled
-                            ? 'bg-[#16A34A] text-white'
-                            : 'border border-slate-200 dark:border-white/15 bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-neutral-300'
-                        }`}
-                      >
-                        {plugin.enabled ? 'Enabled' : 'Disabled'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleUninstall(plugin.internalName)}
-                        className="min-h-[40px] rounded-xl border border-red-500/30 px-3 text-xs font-semibold text-red-500 dark:text-red-300 hover:bg-red-500/10 whitespace-nowrap"
-                      >
-                        Uninstall
-                      </button>
+                  return (
+                    <div
+                      key={plugin.internalName}
+                      className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                            {plugin.name}
+                          </p>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${badge.toneClass}`}
+                          >
+                            <span>{badge.emoji}</span>
+                            <span>{badge.label}</span>
+                          </span>
+                          {health.fails > 0 && (
+                            <span className="text-[11px] font-mono-tabular text-red-500 dark:text-red-300">
+                              fails: {health.fails}
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="truncate text-xs text-slate-500 dark:text-neutral-400">
+                          {plugin.internalName} · v{plugin.version} · API v{plugin.apiVersion} ·{' '}
+                          {plugin.lang || 'en'}
+                        </p>
+
+                        {health.detail && (
+                          <p className="text-xs font-mono-tabular text-slate-600 dark:text-neutral-300 break-words">
+                            {health.detail}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isTestingThis || testingAll}
+                          onClick={() => void handleTestPlugin(plugin)}
+                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-white/15 px-3 text-xs font-semibold text-slate-800 dark:text-neutral-200 hover:border-[#16A34A] disabled:opacity-45"
+                        >
+                          <FlaskConical className="h-3.5 w-3.5 text-[#16A34A] dark:text-[#22C55E]" />
+                          <span>{isTestingThis ? 'Testing...' : 'Test'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleEnabled(plugin)}
+                          className={`min-h-[38px] rounded-xl px-3 text-xs font-semibold whitespace-nowrap ${
+                            !isDisabled
+                              ? 'bg-[#16A34A] text-white'
+                              : 'border border-slate-200 dark:border-white/15 bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-neutral-300'
+                          }`}
+                        >
+                          {isDisabled ? 'Enable' : 'Disable'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPluginError(plugin, health)}
+                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-white/15 px-3 text-xs font-semibold text-slate-700 dark:text-neutral-300 hover:border-[#16A34A]"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>
+                            {copiedPluginId === plugin.internalName ? 'Copied' : 'Copy error'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleUninstall(plugin.internalName)}
+                          className="min-h-[38px] rounded-xl border border-red-500/30 px-3 text-xs font-semibold text-red-500 dark:text-red-300 hover:bg-red-500/10 whitespace-nowrap"
+                        >
+                          Uninstall
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
@@ -860,7 +910,7 @@ export const SettingsPage: React.FC<{
                   <div className="divide-y divide-slate-200 dark:divide-white/10 border-t border-slate-200 dark:border-white/10 pt-2">
                     {group.plugins.map((plug) => {
                       const isInstalled = installedMap.has(plug.internalName);
-                      const unsupportedApi = plug.apiVersion > 1;
+                      const unsupportedApi = plug.apiVersion > API_VERSION;
                       const isCs3 = /\.cs3(\?|$)/i.test(plug.url);
                       const isJsDelivr = isValidJsDelivrPluginUrl(plug.url);
                       const canInstall = !unsupportedApi && isJsDelivr;
@@ -876,7 +926,7 @@ export const SettingsPage: React.FC<{
                             <p className="text-xs text-slate-500 dark:text-neutral-400">
                               {plug.className} · v{plug.version} · API v{plug.apiVersion}
                               {unsupportedApi
-                                ? ' (Unsupported: API > 1)'
+                                ? ` (app too old: v${plug.apiVersion} > v${API_VERSION})`
                                 : isCs3
                                   ? ' · Android .cs3 (Runs in Android APK build)'
                                   : !isJsDelivr
@@ -914,7 +964,231 @@ export const SettingsPage: React.FC<{
         </>
       )}
 
-      {/* 4. Storage & Maintenance */}
+      {/* A6 + A1: Diagnostics & Custom Proxy Override */}
+      {showSection('diagnostics') && (
+        <section
+          data-testid="settings-diagnostics-section"
+          className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-5 space-y-5 shadow-sm dark:shadow-none"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Activity className="h-5 w-5 text-[#16A34A] dark:text-[#22C55E]" />
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                  Diagnostics &amp; Proxy Override
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-neutral-400">
+                  Client API v{API_VERSION} · {diagnosticErrors.length} runtime error(s) captured (max 50).
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={proxyChecking}
+                onClick={() => void handleRunProxyCheck()}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-[#EDF2EF] dark:bg-[#0B0F0E] px-3.5 text-xs font-semibold text-slate-900 dark:text-white hover:border-[#16A34A]"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${proxyChecking ? 'animate-spin' : ''}`} />
+                <span>{proxyChecking ? 'Checking...' : 'Proxy check'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleExportDiagnostics()}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#16A34A] px-3.5 text-xs font-semibold text-white hover:bg-[#15803D]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Export log</span>
+              </button>
+            </div>
+          </div>
+
+          {proxyCheckResult && (
+            <div
+              data-testid="proxy-check-result"
+              className={`rounded-xl border px-3.5 py-2.5 text-xs font-mono-tabular ${
+                proxyCheckResult.ok
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                  : 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300'
+              }`}
+            >
+              {proxyCheckResult.ok
+                ? `Proxy #${proxyCheckResult.proxyIndex + 1} OK via httpbin.org/get in ${proxyCheckResult.ms} ms`
+                : `Proxy check failed in ${proxyCheckResult.ms} ms: ${proxyCheckResult.error}`}
+            </div>
+          )}
+
+          {diagExportNotice && (
+            <p className="text-xs text-[#15803D] dark:text-[#22C55E]">{diagExportNotice}</p>
+          )}
+
+          {/* API Version Comparison Table */}
+          <div className="space-y-2">
+            <h3 className="text-xs font-semibold text-slate-700 dark:text-neutral-300">
+              API Version Compatibility (Client API_VERSION = v{API_VERSION})
+            </h3>
+            {installed.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-neutral-400">
+                No plugins installed to compare.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-200 dark:divide-white/10 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E]">
+                {installed.map((p) => {
+                  const compatible = p.apiVersion <= API_VERSION;
+                  return (
+                    <div
+                      key={p.internalName}
+                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs font-mono-tabular"
+                    >
+                      <span className="truncate font-medium text-slate-900 dark:text-white">
+                        {p.name} ({p.internalName})
+                      </span>
+                      <span
+                        className={
+                          compatible
+                            ? 'text-[#15803D] dark:text-[#22C55E]'
+                            : 'text-blue-600 dark:text-blue-300'
+                        }
+                      >
+                        plugin v{p.apiVersion} vs app v{API_VERSION}{' '}
+                        {compatible ? '(OK)' : '(app too old)'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* A1 Custom Proxy List Override Textarea */}
+          <form onSubmit={(e) => void handleSaveProxy(e)} className="space-y-3">
+            <div>
+              <label
+                htmlFor="proxy-list-textarea"
+                className="block text-xs font-semibold text-slate-700 dark:text-neutral-300"
+              >
+                Custom Proxy List Override (one URL per line, use {'{url}'} placeholder)
+              </label>
+              <p className="text-[11px] text-slate-500 dark:text-neutral-400">
+                Default fallback chain tries corsproxy.io, api.allorigins.win, and api.codetabs.com (8s timeout each).
+              </p>
+            </div>
+            <textarea
+              id="proxy-list-textarea"
+              rows={3}
+              value={proxyListText}
+              onChange={(e) => setProxyListText(e.target.value)}
+              placeholder={DEFAULT_PROXY_TEMPLATES_TEXT}
+              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] p-3 text-xs font-mono-tabular text-slate-900 dark:text-white focus:border-[#16A34A] focus:outline-none"
+            />
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                className="min-h-[40px] rounded-xl bg-[#16A34A] px-4 text-xs font-semibold text-white hover:bg-[#15803D]"
+              >
+                Save Proxy Override
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setProxyListText('');
+                  saveCustomProxyListText('');
+                  const saved = await saveProxyUrl(DEFAULT_PROXY_URL);
+                  setProxyInput(saved);
+                  setProxyStatus('Reset to default 3-proxy fallback chain.');
+                  window.setTimeout(() => setProxyStatus(null), 3000);
+                }}
+                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-white/10 px-3 text-xs font-medium text-slate-700 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-white/5"
+              >
+                Reset Proxies
+              </button>
+            </div>
+            {proxyStatus && (
+              <p className="text-xs text-[#15803D] dark:text-[#22C55E]">{proxyStatus}</p>
+            )}
+          </form>
+        </section>
+      )}
+
+      {/* Security Shield */}
+      {showSection('security') && (
+        <section className="rounded-2xl border border-[#16A34A]/30 bg-white dark:bg-[#121816] p-5 space-y-4 shadow-sm dark:shadow-none">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#16A34A]/15 text-[#16A34A] dark:text-[#22C55E]">
+                {scanReport?.overall === 'attention' || quarantined.length > 0 ? (
+                  <ShieldAlert className="h-5 w-5 text-amber-500 dark:text-amber-400" />
+                ) : (
+                  <ShieldCheck className="h-5 w-5" />
+                )}
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                  AI Security Shield &amp; Auto-Heal
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-neutral-400">
+                  Scans remote JS plugins, repos, stream URLs, and local storage for unsafe payloads.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={scanning}
+              onClick={() => void handleRunSafetyScan()}
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#16A34A] px-4 text-xs font-semibold text-white hover:bg-[#15803D] disabled:opacity-50 whitespace-nowrap"
+            >
+              <RefreshCw className={`h-4 w-4 ${scanning ? 'animate-spin' : ''}`} />
+              <span>{scanning ? 'Scanning & Healing...' : 'Run Safety Scan'}</span>
+            </button>
+          </div>
+
+          {scanReport && (
+            <div className="space-y-2 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] p-3.5">
+              <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                {scanReport.overall === 'clean'
+                  ? 'All checks passed — no unsafe scripts or links detected.'
+                  : `Auto-Heal completed: ${scanReport.healedCount} repaired · ${scanReport.blockedCount} threat(s) quarantined.`}
+              </p>
+            </div>
+          )}
+
+          {incidents.length > 0 && (
+            <div className="space-y-2 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-700 dark:text-neutral-300">
+                  Recent Actions ({incidents.length})
+                </p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await clearSecurityIncidents();
+                    await loadAll();
+                  }}
+                  className="text-xs text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white"
+                >
+                  Clear
+                </button>
+              </div>
+              <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                {incidents.slice(0, 6).map((inc) => (
+                  <div key={inc.id} className="text-[11px] text-slate-600 dark:text-neutral-400">
+                    <span className="font-semibold text-slate-800 dark:text-neutral-200">
+                      {inc.target}
+                    </span>{' '}
+                    — {inc.reason}{' '}
+                    <span className="text-[#15803D] dark:text-[#22C55E]">({inc.actionTaken})</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Storage & Reset */}
       {showSection('storage') && (
         <section className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-5 space-y-4 shadow-sm dark:shadow-none">
           <div className="flex items-center gap-2.5">
@@ -974,7 +1248,9 @@ export const SettingsPage: React.FC<{
               type="button"
               onClick={async () => {
                 const defaults = await resetAppSettings();
+                const pDefaults = resetPlayerPrefs();
                 onSettingsChange(defaults);
+                setPlayerPrefs(pDefaults);
                 setStorageNotice('Reset player & app preferences to defaults.');
                 window.setTimeout(() => setStorageNotice(null), 3000);
               }}

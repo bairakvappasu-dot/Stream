@@ -10,6 +10,7 @@ import {
   normalizeAppSettings,
   type AppSettings,
 } from '@/lib/playerPreferences';
+import { clearPluginHealth, setPluginHealth } from '@/lib/health';
 import type {
   HistoryEntry,
   InstalledPlugin,
@@ -362,6 +363,7 @@ export async function installPlugin(
       ? current.map((p, i) => (i === idx ? { ...entry, enabled: p.enabled } : p))
       : [...current, entry];
   await set(KEYS.PLUGINS, next);
+  await clearPluginHealth(plugin.internalName);
   return next;
 }
 
@@ -369,6 +371,7 @@ export async function uninstallPlugin(internalName: string): Promise<InstalledPl
   const current = await getInstalledPlugins();
   const next = current.filter((p) => p.internalName !== internalName);
   await set(KEYS.PLUGINS, next);
+  await clearPluginHealth(internalName);
   return next;
 }
 
@@ -378,6 +381,13 @@ export async function setPluginEnabled(
 ): Promise<InstalledPlugin[]> {
   if (enabled) {
     await releaseQuarantinedPlugin(internalName);
+    await setPluginHealth(internalName, { status: 'untested', fails: 0 });
+  } else {
+    await setPluginHealth(internalName, {
+      status: 'disabled',
+      detail: 'Manually disabled',
+      fails: 0,
+    });
   }
   const current = await getInstalledPlugins();
   const next = current.map((p) =>

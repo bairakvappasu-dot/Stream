@@ -1,7 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link2, Moon, Play, RefreshCw, Settings, Sun } from 'lucide-react';
 import { getCachedHomeRows, getHistory, setCachedHomeRows } from '@/lib/db';
-import type { HistoryEntry, MediaItem, Provider } from '@/lib/types';
+import { getStatusBadgeMeta } from '@/lib/health';
+import type {
+  HistoryEntry,
+  InstalledPlugin,
+  MediaItem,
+  PluginHealth,
+  PluginStatus,
+  Provider,
+} from '@/lib/types';
 import { ErrorBanner, PosterCard, PosterGridSkeleton } from '@/components/PosterCard';
 
 interface HomeRow {
@@ -13,7 +21,13 @@ interface HomeRow {
 export const HomePage: React.FC<{
   providers: Provider[];
   activeProvider: Provider | null;
-  pluginErrors: Array<{ internalName: string; name: string; error: string }>;
+  skippedPlugins?: Array<{ plugin: InstalledPlugin; health: PluginHealth }>;
+  pluginErrors: Array<{
+    internalName: string;
+    name: string;
+    status?: PluginStatus;
+    error: string;
+  }>;
   isDark: boolean;
   onToggleTheme: () => void;
   onSelectProvider: (internalName: string) => void;
@@ -24,6 +38,7 @@ export const HomePage: React.FC<{
 }> = ({
   providers,
   activeProvider,
+  skippedPlugins = [],
   pluginErrors,
   isDark,
   onToggleTheme,
@@ -67,9 +82,7 @@ export const HomePage: React.FC<{
       setFatalError(null);
       try {
         const pages = [1, 2, 3];
-        const settled = await Promise.allSettled(
-          pages.map((p) => activeProvider.home(p))
-        );
+        const settled = await Promise.allSettled(pages.map((p) => activeProvider.home(p)));
         const nextRows: HomeRow[] = settled.map((res, idx) => {
           if (res.status === 'fulfilled') {
             return { page: pages[idx], items: res.value };
@@ -116,7 +129,7 @@ export const HomePage: React.FC<{
 
   return (
     <div className="space-y-6 pb-8">
-      {/* Home Toolbar: Provider Switcher + Play URL + Refresh + Theme + Settings */}
+      {/* Home Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 min-w-[200px] items-center gap-2">
           <label
@@ -141,6 +154,18 @@ export const HomePage: React.FC<{
                 </option>
               ))
             )}
+            {skippedPlugins.map(({ plugin, health }) => {
+              const badge = getStatusBadgeMeta(health.status);
+              return (
+                <option
+                  key={`skipped-${plugin.internalName}`}
+                  value={plugin.internalName}
+                  disabled
+                >
+                  {badge.emoji} {plugin.name} ({badge.label})
+                </option>
+              );
+            })}
           </select>
         </div>
 
@@ -196,7 +221,29 @@ export const HomePage: React.FC<{
         </div>
       </div>
 
-      {/* Direct Network Stream URL Launcher (VLC / KMPlayer style) */}
+      {/* Greyed-out skipped plugins with badges */}
+      {skippedPlugins.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {skippedPlugins.map(({ plugin, health }) => {
+            const badge = getStatusBadgeMeta(health.status);
+            return (
+              <button
+                key={plugin.internalName}
+                type="button"
+                onClick={onOpenSettings}
+                title={health.detail || badge.label}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100/80 dark:bg-white/5 px-2.5 py-1 text-xs text-slate-500 dark:text-neutral-400 opacity-65 hover:opacity-100 transition-opacity"
+              >
+                <span>{badge.emoji}</span>
+                <span className="font-medium line-through">{plugin.name}</span>
+                <span className="text-[10px]">({badge.label})</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Direct Network Stream URL Launcher */}
       {showNetworkInput && (
         <form
           onSubmit={handleOpenNetworkStream}
@@ -207,7 +254,7 @@ export const HomePage: React.FC<{
               Open Network Stream URL
             </h2>
             <p className="text-xs text-slate-500 dark:text-neutral-400">
-              Play any direct HLS (.m3u8), MP4, MKV, or WebM stream link with full audio track, subtitle, speed, and boost controls.
+              Play any direct HLS (.m3u8), MP4, or WebM stream link with gestures, subtitles, and proxy fallback.
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -231,16 +278,19 @@ export const HomePage: React.FC<{
         </form>
       )}
 
-      {/* Plugin Load Errors */}
+      {/* Inline Error Cards for Failing Providers */}
       {pluginErrors.length > 0 && (
         <div className="space-y-2">
-          {pluginErrors.map((pe) => (
-            <ErrorBanner
-              key={pe.internalName}
-              error={`${pe.name}: ${pe.error}`}
-              onOpenSettings={onOpenSettings}
-            />
-          ))}
+          {pluginErrors.map((pe) => {
+            const badge = pe.status ? getStatusBadgeMeta(pe.status) : null;
+            return (
+              <ErrorBanner
+                key={pe.internalName}
+                error={`${badge ? `${badge.emoji} ` : ''}${pe.name}: ${pe.error}`}
+                onOpenSettings={onOpenSettings}
+              />
+            );
+          })}
         </div>
       )}
 
@@ -273,7 +323,8 @@ export const HomePage: React.FC<{
                     <div className="h-full bg-[#16A34A] transition-all" style={{ width: `${pct}%` }} />
                   </div>
                   <p className="mt-1.5 text-xs font-mono-tabular text-slate-500 dark:text-neutral-400">
-                    {Math.floor(entry.positionSec / 60)}m {Math.floor(entry.positionSec % 60)}s · {entry.providerInternalName}
+                    {Math.floor(entry.positionSec / 60)}m {Math.floor(entry.positionSec % 60)}s ·{' '}
+                    {entry.providerInternalName}
                   </p>
                 </button>
               );
@@ -289,7 +340,7 @@ export const HomePage: React.FC<{
             No Active Extensions Enabled
           </h2>
           <p className="mx-auto max-w-md text-sm text-slate-600 dark:text-neutral-400">
-            Add your extension repository or play any direct network stream URL while configuring player preferences, audio boost, and dark/light theme in Settings.
+            Add your extension repository or play any direct network stream URL while configuring player preferences, subtitles, and proxy overrides in Settings.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
@@ -324,10 +375,10 @@ export const HomePage: React.FC<{
         </div>
       )}
 
-      {/* Fatal Error State */}
-      {!loading && fatalError && (
+      {/* Inline Provider Error Card */}
+      {!loading && fatalError && activeProvider && (
         <ErrorBanner
-          error={fatalError}
+          error={`${activeProvider.name}: ${fatalError}`}
           onRetry={() => void fetchHomeRows(true)}
           onOpenSettings={onOpenSettings}
         />
@@ -362,7 +413,7 @@ export const HomePage: React.FC<{
 
             {row.error ? (
               <ErrorBanner
-                error={row.error}
+                error={`${activeProvider.name} (Page ${row.page}): ${row.error}`}
                 onRetry={() => void fetchHomeRows(true)}
                 onOpenSettings={onOpenSettings}
               />

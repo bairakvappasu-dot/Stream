@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Search as SearchIcon, X } from 'lucide-react';
-import type { MediaItem, Provider } from '@/lib/types';
+import { getStatusBadgeMeta } from '@/lib/health';
+import type { InstalledPlugin, MediaItem, PluginHealth, Provider } from '@/lib/types';
 import { ErrorBanner, PosterCard, PosterGridSkeleton } from '@/components/PosterCard';
 
 interface SearchResultGroup {
@@ -11,9 +12,10 @@ interface SearchResultGroup {
 
 export const SearchPage: React.FC<{
   providers: Provider[];
+  skippedPlugins?: Array<{ plugin: InstalledPlugin; health: PluginHealth }>;
   onOpenDetails: (provider: Provider, item: MediaItem) => void;
   onOpenSettings: () => void;
-}> = ({ providers, onOpenDetails, onOpenSettings }) => {
+}> = ({ providers, skippedPlugins = [], onOpenDetails, onOpenSettings }) => {
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [providerFilter, setProviderFilter] = useState<string>('all');
@@ -115,8 +117,41 @@ export const SearchPage: React.FC<{
               {p.name}
             </option>
           ))}
+          {skippedPlugins.map(({ plugin, health }) => {
+            const badge = getStatusBadgeMeta(health.status);
+            return (
+              <option
+                key={`skipped-${plugin.internalName}`}
+                value={plugin.internalName}
+                disabled
+              >
+                {badge.emoji} {plugin.name} ({badge.label})
+              </option>
+            );
+          })}
         </select>
       </div>
+
+      {/* Greyed skipped providers */}
+      {skippedPlugins.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {skippedPlugins.map(({ plugin, health }) => {
+            const badge = getStatusBadgeMeta(health.status);
+            return (
+              <button
+                key={plugin.internalName}
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100/80 dark:bg-white/5 px-2.5 py-1 text-xs text-slate-500 dark:text-neutral-400 opacity-65 hover:opacity-100"
+              >
+                <span>{badge.emoji}</span>
+                <span className="line-through">{plugin.name}</span>
+                <span className="text-[10px]">({badge.label})</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {!debouncedQuery ? (
         <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-8 text-center">
@@ -140,7 +175,10 @@ export const SearchPage: React.FC<{
               </div>
 
               {g.error ? (
-                <ErrorBanner error={g.error} onOpenSettings={onOpenSettings} />
+                <ErrorBanner
+                  error={`${g.provider.name}: ${g.error}`}
+                  onOpenSettings={onOpenSettings}
+                />
               ) : g.items.length === 0 ? (
                 <p className="text-xs text-slate-500 dark:text-neutral-500">
                   No matches from {g.provider.name}.

@@ -1,8 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { installDiagnosticsListeners } from './lib/health';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import App from './App.tsx';
 import './index.css';
+
+installDiagnosticsListeners();
 
 // Clear any stale Service Workers / Workbox caches in dev preview so changes take effect immediately
 if (typeof window !== 'undefined' && import.meta.env.DEV && 'serviceWorker' in navigator) {

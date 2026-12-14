@@ -1,3 +1,23 @@
+export const API_VERSION = 1;
+
+export type PluginStatus =
+  | 'ok'
+  | 'import_fail'
+  | 'api_too_new'
+  | 'proxy'
+  | 'crash'
+  | 'disabled'
+  | 'untested'
+  | 'unknown';
+
+export interface PluginHealth {
+  status: PluginStatus;
+  detail?: string;
+  fails: number;
+  lastTested?: number;
+  itemCount?: number;
+}
+
 export interface MediaItem {
   title: string;
   url: string;
@@ -39,6 +59,7 @@ export interface RepoPlugin {
   version: number;
   apiVersion: number;
   lang?: string;
+  health?: PluginHealth;
 }
 
 export interface Repo {
