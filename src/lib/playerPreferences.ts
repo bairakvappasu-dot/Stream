@@ -1,9 +1,12 @@
 import type { MediaItem, StreamLink } from '@/lib/types';
 
-export type AspectMode = 'contain' | 'cover' | 'fill';
+export type AspectMode = 'contain' | 'cover' | 'fill' | '16:9' | '4:3';
 export type PreferredQuality = 'auto' | '1080p' | '720p' | '480p';
+export type ThemeMode = 'dark' | 'light' | 'system';
+export type DecoderMode = 'auto' | 'hw' | 'sw';
 
 export interface AppSettings {
+  themeMode: ThemeMode;
   defaultPlaybackSpeed: number;
   seekStepSec: number;
   autoPlayNext: boolean;
@@ -12,12 +15,19 @@ export interface AppSettings {
   preferredQuality: PreferredQuality;
   enableGestures: boolean;
   defaultSubtitlesEnabled: boolean;
+  decoderMode: DecoderMode;
+  audioBoostPercent: number; // 100..200
+  audioDelayMs: number; // -500..500
+  backgroundPlay: boolean;
+  autoFrameRate: boolean;
 }
 
-export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+export const PLAYBACK_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3] as const;
 export const SEEK_STEPS = [5, 10, 15, 30] as const;
+export const SLEEP_TIMER_MINUTES = [0, 15, 30, 45, 60] as const;
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
+  themeMode: 'dark',
   defaultPlaybackSpeed: 1,
   seekStepSec: 10,
   autoPlayNext: true,
@@ -26,11 +36,21 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   preferredQuality: 'auto',
   enableGestures: true,
   defaultSubtitlesEnabled: true,
+  decoderMode: 'auto',
+  audioBoostPercent: 100,
+  audioDelayMs: 0,
+  backgroundPlay: true,
+  autoFrameRate: true,
 };
 
 export function normalizeAppSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_APP_SETTINGS };
   const r = raw as Record<string, unknown>;
+
+  const themeMode: ThemeMode =
+    r.themeMode === 'light' || r.themeMode === 'system' || r.themeMode === 'dark'
+      ? r.themeMode
+      : DEFAULT_APP_SETTINGS.themeMode;
 
   const rawSpeed = Number(r.defaultPlaybackSpeed);
   const defaultPlaybackSpeed = PLAYBACK_SPEEDS.includes(
@@ -47,6 +67,8 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
   const defaultAspectMode: AspectMode =
     r.defaultAspectMode === 'cover' ||
     r.defaultAspectMode === 'fill' ||
+    r.defaultAspectMode === '16:9' ||
+    r.defaultAspectMode === '4:3' ||
     r.defaultAspectMode === 'contain'
       ? r.defaultAspectMode
       : DEFAULT_APP_SETTINGS.defaultAspectMode;
@@ -59,7 +81,23 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
       ? r.preferredQuality
       : DEFAULT_APP_SETTINGS.preferredQuality;
 
+  const decoderMode: DecoderMode =
+    r.decoderMode === 'hw' || r.decoderMode === 'sw' || r.decoderMode === 'auto'
+      ? r.decoderMode
+      : DEFAULT_APP_SETTINGS.decoderMode;
+
+  const rawBoost = Number(r.audioBoostPercent);
+  const audioBoostPercent = Number.isFinite(rawBoost)
+    ? Math.max(100, Math.min(200, Math.round(rawBoost / 10) * 10))
+    : DEFAULT_APP_SETTINGS.audioBoostPercent;
+
+  const rawDelay = Number(r.audioDelayMs);
+  const audioDelayMs = Number.isFinite(rawDelay)
+    ? Math.max(-500, Math.min(500, Math.round(rawDelay / 50) * 50))
+    : DEFAULT_APP_SETTINGS.audioDelayMs;
+
   return {
+    themeMode,
     defaultPlaybackSpeed,
     seekStepSec,
     autoPlayNext:
@@ -80,7 +118,24 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
       typeof r.defaultSubtitlesEnabled === 'boolean'
         ? r.defaultSubtitlesEnabled
         : DEFAULT_APP_SETTINGS.defaultSubtitlesEnabled,
+    decoderMode,
+    audioBoostPercent,
+    audioDelayMs,
+    backgroundPlay:
+      typeof r.backgroundPlay === 'boolean'
+        ? r.backgroundPlay
+        : DEFAULT_APP_SETTINGS.backgroundPlay,
+    autoFrameRate:
+      typeof r.autoFrameRate === 'boolean'
+        ? r.autoFrameRate
+        : DEFAULT_APP_SETTINGS.autoFrameRate,
   };
+}
+
+export function resolveEffectiveDark(mode: ThemeMode, systemPrefersDark: boolean): boolean {
+  if (mode === 'light') return false;
+  if (mode === 'dark') return true;
+  return systemPrefersDark;
 }
 
 export function formatClock(sec: number): string {
@@ -103,6 +158,23 @@ export function clampSeek(currentSec: number, deltaSec: number, durationSec: num
 export function clampBrightness(val: number): number {
   if (!Number.isFinite(val)) return 1;
   return Math.max(0.4, Math.min(1.4, Math.round(val * 100) / 100));
+}
+
+export function validateDirectStreamUrl(rawUrl: string): string {
+  const clean = rawUrl.trim();
+  if (!clean) {
+    throw new Error('Enter a stream URL (https:// or http://).');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(clean);
+  } catch {
+    throw new Error('Invalid stream URL format.');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Only HTTP/HTTPS stream URLs are supported.');
+  }
+  return parsed.toString();
 }
 
 export interface FormattedServerInfo {
@@ -152,7 +224,6 @@ export function pickPreferredLinkIndex(
   });
   if (exactIdx >= 0) return exactIdx;
 
-  // Fallback: closest numeric resolution <= target, else first link
   let bestIdx = 0;
   let bestScore = -1;
   links.forEach((lnk, idx) => {

@@ -32,13 +32,13 @@ export const LibraryPage: React.FC<{
       {/* Watchlist */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-white">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
             Watchlist ({watchlist.length})
           </h2>
         </div>
 
         {watchlist.length === 0 ? (
-          <div className="rounded-2xl border border-white/10 bg-[#121816] p-6 text-center text-xs text-neutral-400">
+          <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-6 text-center text-xs text-slate-500 dark:text-neutral-400">
             No saved items in your watchlist yet.
           </div>
         ) : (
@@ -61,7 +61,7 @@ export const LibraryPage: React.FC<{
                       await toggleWatchlistItem(w, w.providerInternalName);
                       await load();
                     }}
-                    className="min-h-[36px] w-full rounded-lg border border-white/10 text-xs text-neutral-400 hover:text-red-400"
+                    className="min-h-[36px] w-full rounded-lg border border-slate-200 dark:border-white/10 text-xs text-slate-500 dark:text-neutral-400 hover:text-red-500 dark:hover:text-red-400"
                   >
                     Remove
                   </button>
@@ -75,7 +75,7 @@ export const LibraryPage: React.FC<{
       {/* Watch History */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-white">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
             Watch History ({history.length})
           </h2>
           {history.length > 0 && (
@@ -85,7 +85,7 @@ export const LibraryPage: React.FC<{
                 await clearHistory();
                 await load();
               }}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-white/10 px-3 text-xs text-red-400 hover:bg-red-500/10"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 px-3 text-xs text-red-500 dark:text-red-400 hover:bg-red-500/10"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>Clear</span>
@@ -94,25 +94,27 @@ export const LibraryPage: React.FC<{
         </div>
 
         {history.length === 0 ? (
-          <div className="rounded-2xl border border-white/10 bg-[#121816] p-6 text-center text-xs text-neutral-400">
+          <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-6 text-center text-xs text-slate-500 dark:text-neutral-400">
             No playback history recorded yet.
           </div>
         ) : (
-          <div className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-[#121816]">
+          <div className="divide-y divide-slate-200 dark:divide-white/10 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816]">
             {history.map((h) => (
               <button
                 key={h.url}
                 type="button"
                 onClick={() => onResumeHistory(h)}
-                className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/5"
+                className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-white/5"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-white">{h.title}</p>
-                  <p className="mt-0.5 text-xs font-mono-tabular text-neutral-400">
+                  <p className="truncate text-sm font-medium text-slate-900 dark:text-white">
+                    {h.title}
+                  </p>
+                  <p className="mt-0.5 text-xs font-mono-tabular text-slate-500 dark:text-neutral-400">
                     {Math.floor(h.positionSec / 60)}m {Math.floor(h.positionSec % 60)}s · {h.providerInternalName}
                   </p>
                 </div>
-                <Play className="h-4 w-4 shrink-0 text-[#22C55E]" />
+                <Play className="h-4 w-4 shrink-0 text-[#16A34A] dark:text-[#22C55E]" />
               </button>
             ))}
           </div>

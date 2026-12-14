@@ -22,6 +22,7 @@ class SpidyStorage(context: Context) {
             val obj = JSONObject(raw)
             AppSettings.normalize(
                 AppSettings(
+                    themeMode = obj.optString("themeMode", "dark"),
                     defaultPlaybackSpeed = obj.optDouble("defaultPlaybackSpeed", 1.0).toFloat(),
                     seekIncrementSec = obj.optInt("seekIncrementSec", 10),
                     autoPlayNext = obj.optBoolean("autoPlayNext", true),
@@ -30,6 +31,10 @@ class SpidyStorage(context: Context) {
                     preferredQuality = obj.optString("preferredQuality", "auto"),
                     playerGesturesEnabled = obj.optBoolean("playerGesturesEnabled", true),
                     defaultSubtitlesEnabled = obj.optBoolean("defaultSubtitlesEnabled", true),
+                    decoderMode = obj.optString("decoderMode", "auto"),
+                    audioBoostPercent = obj.optInt("audioBoostPercent", 100),
+                    backgroundPlay = obj.optBoolean("backgroundPlay", true),
+                    autoFrameRate = obj.optBoolean("autoFrameRate", true),
                 )
             )
         }.getOrDefault(AppSettings())
@@ -38,6 +43,7 @@ class SpidyStorage(context: Context) {
     fun saveSettings(settings: AppSettings): AppSettings {
         val clean = AppSettings.normalize(settings)
         val obj = JSONObject().apply {
+            put("themeMode", clean.themeMode)
             put("defaultPlaybackSpeed", clean.defaultPlaybackSpeed.toDouble())
             put("seekIncrementSec", clean.seekIncrementSec)
             put("autoPlayNext", clean.autoPlayNext)
@@ -46,6 +52,10 @@ class SpidyStorage(context: Context) {
             put("preferredQuality", clean.preferredQuality)
             put("playerGesturesEnabled", clean.playerGesturesEnabled)
             put("defaultSubtitlesEnabled", clean.defaultSubtitlesEnabled)
+            put("decoderMode", clean.decoderMode)
+            put("audioBoostPercent", clean.audioBoostPercent)
+            put("backgroundPlay", clean.backgroundPlay)
+            put("autoFrameRate", clean.autoFrameRate)
         }
         prefs.edit().putString(KEY_SETTINGS, obj.toString()).apply()
         return clean

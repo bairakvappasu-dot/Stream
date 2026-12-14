@@ -119,7 +119,7 @@ export const DetailsPage: React.FC<{
           type="button"
           onClick={onBack}
           aria-label="Back"
-          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-white/10 bg-[#121816] text-white hover:border-[#16A34A]/60 transition-colors"
+          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] text-slate-900 dark:text-white hover:border-[#16A34A]/60 transition-colors"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
@@ -129,8 +129,8 @@ export const DetailsPage: React.FC<{
           onClick={() => void handleToggleWatchlist()}
           className={`min-h-[44px] inline-flex items-center gap-2 rounded-xl border px-4 text-xs font-semibold whitespace-nowrap transition-colors ${
             inWatchlist
-              ? 'border-[#16A34A] bg-[#16A34A]/15 text-[#22C55E]'
-              : 'border-white/10 bg-[#121816] text-white hover:border-white/25'
+              ? 'border-[#16A34A] bg-[#16A34A]/15 text-[#15803D] dark:text-[#22C55E]'
+              : 'border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] text-slate-900 dark:text-white hover:border-slate-300 dark:hover:border-white/25'
           }`}
         >
           {inWatchlist ? (
@@ -144,11 +144,11 @@ export const DetailsPage: React.FC<{
 
       {loading ? (
         <div className="flex flex-col gap-5 sm:flex-row">
-          <div className="aspect-[2/3] w-40 shrink-0 animate-pulse rounded-2xl bg-white/10" />
+          <div className="aspect-[2/3] w-40 shrink-0 animate-pulse rounded-2xl bg-slate-200 dark:bg-white/10" />
           <div className="flex-1 space-y-3">
-            <div className="h-7 w-2/3 animate-pulse rounded bg-white/10" />
-            <div className="h-4 w-full animate-pulse rounded bg-white/10" />
-            <div className="h-4 w-4/5 animate-pulse rounded bg-white/10" />
+            <div className="h-7 w-2/3 animate-pulse rounded bg-slate-200 dark:bg-white/10" />
+            <div className="h-4 w-full animate-pulse rounded bg-slate-200 dark:bg-white/10" />
+            <div className="h-4 w-4/5 animate-pulse rounded bg-slate-200 dark:bg-white/10" />
           </div>
         </div>
       ) : error ? (
@@ -160,7 +160,7 @@ export const DetailsPage: React.FC<{
       ) : (
         <>
           <div className="flex flex-col gap-5 sm:flex-row">
-            <div className="aspect-[2/3] w-40 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-[#121816]">
+            <div className="aspect-[2/3] w-40 shrink-0 overflow-hidden rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816]">
               {item.poster && !posterFailed ? (
                 <img
                   src={item.poster}
@@ -171,26 +171,28 @@ export const DetailsPage: React.FC<{
                 />
               ) : (
                 <div className="flex h-full w-full items-center justify-center">
-                  <Film className="h-8 w-8 text-neutral-500" />
+                  <Film className="h-8 w-8 text-slate-400 dark:text-neutral-500" />
                 </div>
               )}
             </div>
 
             <div className="flex-1 space-y-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-neutral-400">
                 <span>{provider.name}</span>
                 <span aria-hidden="true">·</span>
                 <span>{provider.lang}</span>
               </div>
-              <h1 className="text-2xl font-bold leading-tight text-white">
+              <h1 className="text-2xl font-bold leading-tight text-slate-900 dark:text-white">
                 {parentTitle}
               </h1>
               {details?.plot ? (
-                <p className="max-w-2xl text-sm leading-relaxed text-neutral-300">
+                <p className="max-w-2xl text-sm leading-relaxed text-slate-700 dark:text-neutral-300">
                   {details.plot}
                 </p>
               ) : (
-                <p className="text-xs text-neutral-500">No plot synopsis provided.</p>
+                <p className="text-xs text-slate-500 dark:text-neutral-500">
+                  No plot synopsis provided.
+                </p>
               )}
 
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -219,39 +221,38 @@ export const DetailsPage: React.FC<{
                     const firstEp = episodesList[0] || item;
                     void handleFetchServersFor(firstEp);
                   }}
-                  className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-white/15 bg-[#121816] px-4 py-2.5 text-sm font-semibold text-white hover:border-[#16A34A]/60 transition-colors whitespace-nowrap"
+                  className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#121816] px-4 py-2.5 text-sm font-semibold text-slate-900 dark:text-white hover:border-[#16A34A]/60 transition-colors whitespace-nowrap"
                 >
-                  <Server className="h-4 w-4 text-[#22C55E]" />
+                  <Server className="h-4 w-4 text-[#16A34A] dark:text-[#22C55E]" />
                   <span>Choose Server</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Inline Server Selector Panel when requested */}
           {serverTargetEpisode && (
-            <section className="rounded-2xl border border-[#16A34A]/30 bg-[#121816] p-4 space-y-3">
+            <section className="rounded-2xl border border-[#16A34A]/30 bg-white dark:bg-[#121816] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-semibold text-white">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                     Servers · {serverTargetEpisode.title || parentTitle}
                   </h2>
-                  <p className="text-xs text-neutral-400">
+                  <p className="text-xs text-slate-500 dark:text-neutral-400">
                     Pick a server to launch playback directly, or switch servers anytime inside the player.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setServerTargetEpisode(null)}
-                  className="min-h-[36px] rounded-lg px-3 text-xs text-neutral-400 hover:bg-white/5 hover:text-white"
+                  className="min-h-[36px] rounded-lg px-3 text-xs text-slate-500 dark:text-neutral-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white"
                 >
                   Close
                 </button>
               </div>
 
               {loadingServers ? (
-                <div className="flex items-center gap-2 py-3 text-xs text-neutral-300">
-                  <Loader2 className="h-4 w-4 animate-spin text-[#22C55E]" />
+                <div className="flex items-center gap-2 py-3 text-xs text-slate-600 dark:text-neutral-300">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#16A34A] dark:text-[#22C55E]" />
                   <span>Extracting servers from {provider.name}...</span>
                 </div>
               ) : serverError ? (
@@ -261,7 +262,9 @@ export const DetailsPage: React.FC<{
                   onOpenSettings={onOpenSettings}
                 />
               ) : !serverLinks || serverLinks.length === 0 ? (
-                <p className="text-xs text-neutral-400">No playable servers returned.</p>
+                <p className="text-xs text-slate-500 dark:text-neutral-400">
+                  No playable servers returned.
+                </p>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {serverLinks.map((lnk, idx) => {
@@ -283,17 +286,17 @@ export const DetailsPage: React.FC<{
                             idx
                           )
                         }
-                        className="flex min-h-[54px] items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#0B0F0E] px-3.5 py-2.5 text-left hover:border-[#16A34A] transition-colors"
+                        className="flex min-h-[54px] items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] px-3.5 py-2.5 text-left hover:border-[#16A34A] transition-colors"
                       >
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-white">
+                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
                             {info.serverName}
                           </p>
-                          <p className="truncate text-[11px] font-mono-tabular text-neutral-400">
+                          <p className="truncate text-[11px] font-mono-tabular text-slate-500 dark:text-neutral-400">
                             {info.qualityLabel} · {info.formatLabel} · {info.host}
                           </p>
                         </div>
-                        <Play className="h-4 w-4 shrink-0 text-[#22C55E]" />
+                        <Play className="h-4 w-4 shrink-0 text-[#16A34A] dark:text-[#22C55E]" />
                       </button>
                     );
                   })}
@@ -304,21 +307,21 @@ export const DetailsPage: React.FC<{
 
           <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-white">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
                 Episodes ({episodesList.length})
               </h2>
             </div>
 
             {episodesList.length === 0 ? (
-              <div className="rounded-2xl border border-white/10 bg-[#121816] p-6 text-center text-xs text-neutral-400">
+              <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-6 text-center text-xs text-slate-500 dark:text-neutral-400">
                 No episodes returned. Use Play or Choose Server above to fetch links directly.
               </div>
             ) : (
-              <div className="divide-y divide-white/10 rounded-2xl border border-white/10 bg-[#121816]">
+              <div className="divide-y divide-slate-200 dark:divide-white/10 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816]">
                 {episodesList.map((ep, idx) => (
                   <div
                     key={`${ep.url}:${idx}`}
-                    className="flex min-h-[56px] items-center justify-between gap-2 px-4 py-2 hover:bg-white/[0.03] transition-colors"
+                    className="flex min-h-[56px] items-center justify-between gap-2 px-4 py-2 hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors"
                   >
                     <button
                       type="button"
@@ -334,10 +337,10 @@ export const DetailsPage: React.FC<{
                       }
                       className="flex min-h-[44px] flex-1 items-center gap-3 min-w-0 text-left"
                     >
-                      <span className="w-7 text-xs font-mono-tabular text-neutral-500 shrink-0">
+                      <span className="w-7 text-xs font-mono-tabular text-slate-400 dark:text-neutral-500 shrink-0">
                         {String(idx + 1).padStart(2, '0')}
                       </span>
-                      <span className="truncate text-sm font-medium text-white hover:text-[#22C55E]">
+                      <span className="truncate text-sm font-medium text-slate-900 dark:text-white hover:text-[#15803D] dark:hover:text-[#22C55E]">
                         {ep.title}
                       </span>
                     </button>
@@ -347,7 +350,7 @@ export const DetailsPage: React.FC<{
                         type="button"
                         onClick={() => void handleFetchServersFor(ep)}
                         title="Choose Server"
-                        className="min-h-[38px] rounded-lg border border-white/10 px-2.5 text-[11px] font-medium text-neutral-300 hover:border-[#16A34A]/60 hover:text-white whitespace-nowrap"
+                        className="min-h-[38px] rounded-lg border border-slate-200 dark:border-white/10 px-2.5 text-[11px] font-medium text-slate-600 dark:text-neutral-300 hover:border-[#16A34A]/60 hover:text-slate-900 dark:hover:text-white whitespace-nowrap"
                       >
                         Servers
                       </button>
@@ -364,7 +367,7 @@ export const DetailsPage: React.FC<{
                           )
                         }
                         aria-label={`Play ${ep.title}`}
-                        className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg text-[#22C55E] hover:bg-white/10"
+                        className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg text-[#16A34A] dark:text-[#22C55E] hover:bg-slate-100 dark:hover:bg-white/10"
                       >
                         <Play className="h-4 w-4 fill-current" />
                       </button>

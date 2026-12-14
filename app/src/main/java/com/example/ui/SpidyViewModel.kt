@@ -412,6 +412,41 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
         loadEpisodeLinks(next.url, autoPlayFirst = true)
     }
 
+    fun playDirectUrl(rawUrl: String, customTitle: String = "", resumePositionMs: Long = 0L) {
+        val clean = rawUrl.trim()
+        if (!SecurityGuard.isSafeUrl(clean, requireHttps = false)) {
+            errorMessage = "Enter a valid HTTP or HTTPS stream URL (.m3u8, .mp4, .mpd)."
+            return
+        }
+        val lower = clean.lowercase()
+        val type = when {
+            lower.contains(".m3u8") -> "hls"
+            lower.contains(".mpd") -> "dash"
+            else -> "mp4"
+        }
+        val derivedTitle = customTitle.trim().ifBlank {
+            runCatching { android.net.Uri.parse(clean).lastPathSegment }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: "Network Stream"
+        }
+        val link = StreamLink(
+            name = "Network URL",
+            url = clean,
+            quality = "Direct",
+            type = type,
+            source = "Direct Stream",
+        )
+        errorMessage = null
+        activeDetails = null
+        activeDetailsProvider = null
+        activeLinks = listOf(link)
+        playingTitle = derivedTitle
+        playingEpisodeUrl = clean
+        playingStartPositionMs = resumePositionMs
+        playingLink = link
+    }
+
     fun playLink(
         link: StreamLink,
         episodeUrl: String = activeDetails?.url ?: "",
@@ -449,26 +484,49 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveProgress(positionMs: Long, durationMs: Long) {
         if (!appSettings.rememberPosition) return
-        val details = activeDetails ?: return
-        val prov = activeDetailsProvider ?: activeProvider ?: return
-        val epUrl = playingEpisodeUrl.ifBlank { details.url }
-        val entry = PlaybackHistoryEntry(
-            mediaUrl = details.url,
-            episodeUrl = epUrl,
-            title = details.title,
-            posterUrl = details.posterUrl,
-            providerId = prov.id,
-            providerName = prov.name,
-            positionMs = positionMs,
-            durationMs = durationMs,
-            updatedAt = System.currentTimeMillis(),
-        )
+        val details = activeDetails
+        val entry = if (details != null) {
+            val prov = activeDetailsProvider ?: activeProvider ?: return
+            val epUrl = playingEpisodeUrl.ifBlank { details.url }
+            PlaybackHistoryEntry(
+                mediaUrl = details.url,
+                episodeUrl = epUrl,
+                title = details.title,
+                posterUrl = details.posterUrl,
+                providerId = prov.id,
+                providerName = prov.name,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                updatedAt = System.currentTimeMillis(),
+            )
+        } else {
+            val url = playingEpisodeUrl.ifBlank { playingLink?.url.orEmpty() }
+            if (url.isBlank()) return
+            PlaybackHistoryEntry(
+                mediaUrl = url,
+                episodeUrl = url,
+                title = playingTitle.ifBlank { "Network Stream" },
+                posterUrl = null,
+                providerId = "network-stream",
+                providerName = "Network URL",
+                positionMs = positionMs,
+                durationMs = durationMs,
+                updatedAt = System.currentTimeMillis(),
+            )
+        }
         val next = (listOf(entry) + history.filter { it.mediaUrl != entry.mediaUrl }).take(60)
         history = next
         storage.saveHistory(next)
     }
 
     fun resumeHistory(entry: PlaybackHistoryEntry) {
+        if (entry.providerId == "network-stream") {
+            val resumeAt = if (entry.positionMs > 4000L && (entry.durationMs <= 0L || entry.positionMs < entry.durationMs - 10_000L)) {
+                entry.positionMs
+            } else 0L
+            playDirectUrl(entry.mediaUrl, entry.title, resumePositionMs = resumeAt)
+            return
+        }
         val prov = providers.firstOrNull { it.id == entry.providerId } ?: activeProvider ?: return
         openDetails(
             MediaItem(

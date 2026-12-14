@@ -9,6 +9,8 @@ import {
   formatServerInfo,
   normalizeAppSettings,
   pickPreferredLinkIndex,
+  resolveEffectiveDark,
+  validateDirectStreamUrl,
 } from './playerPreferences';
 
 describe('playerPreferences', () => {
@@ -16,37 +18,73 @@ describe('playerPreferences', () => {
     assert.deepEqual(normalizeAppSettings(null), DEFAULT_APP_SETTINGS);
     assert.deepEqual(
       normalizeAppSettings({
-        defaultPlaybackSpeed: 1.5,
+        themeMode: 'light',
+        defaultPlaybackSpeed: 2.5,
         seekStepSec: 15,
         autoPlayNext: false,
         rememberPosition: false,
-        defaultAspectMode: 'cover',
+        defaultAspectMode: '16:9',
         preferredQuality: '720p',
         enableGestures: false,
         defaultSubtitlesEnabled: false,
+        decoderMode: 'hw',
+        audioBoostPercent: 160,
+        audioDelayMs: -150,
+        backgroundPlay: false,
+        autoFrameRate: false,
       }),
       {
-        defaultPlaybackSpeed: 1.5,
+        themeMode: 'light',
+        defaultPlaybackSpeed: 2.5,
         seekStepSec: 15,
         autoPlayNext: false,
         rememberPosition: false,
-        defaultAspectMode: 'cover',
+        defaultAspectMode: '16:9',
         preferredQuality: '720p',
         enableGestures: false,
         defaultSubtitlesEnabled: false,
+        decoderMode: 'hw',
+        audioBoostPercent: 160,
+        audioDelayMs: -150,
+        backgroundPlay: false,
+        autoFrameRate: false,
       }
     );
 
     const invalid = normalizeAppSettings({
+      themeMode: 'neon',
       defaultPlaybackSpeed: 99,
       seekStepSec: 7,
       defaultAspectMode: 'stretch',
       preferredQuality: '8k',
+      decoderMode: 'vulkan',
+      audioBoostPercent: 999,
+      audioDelayMs: -9000,
     });
+    assert.equal(invalid.themeMode, 'dark');
     assert.equal(invalid.defaultPlaybackSpeed, 1);
     assert.equal(invalid.seekStepSec, 10);
     assert.equal(invalid.defaultAspectMode, 'contain');
     assert.equal(invalid.preferredQuality, 'auto');
+    assert.equal(invalid.decoderMode, 'auto');
+    assert.equal(invalid.audioBoostPercent, 200);
+    assert.equal(invalid.audioDelayMs, -500);
+  });
+
+  it('resolves dark/light/system theme cleanly', () => {
+    assert.equal(resolveEffectiveDark('dark', false), true);
+    assert.equal(resolveEffectiveDark('light', true), false);
+    assert.equal(resolveEffectiveDark('system', true), true);
+    assert.equal(resolveEffectiveDark('system', false), false);
+  });
+
+  it('validates direct network stream URLs', () => {
+    assert.equal(
+      validateDirectStreamUrl('  https://example.com/live/master.m3u8 '),
+      'https://example.com/live/master.m3u8'
+    );
+    assert.throws(() => validateDirectStreamUrl(''), /Enter a stream URL/);
+    assert.throws(() => validateDirectStreamUrl('javascript:alert(1)'), /HTTP\/HTTPS/);
   });
 
   it('formats playback clocks accurately for short and multi-hour streams', () => {

@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import {
+  Activity,
   ArrowLeft,
+  AudioLines,
   Check,
   Expand,
   Gauge,
@@ -19,6 +21,7 @@ import {
   SkipForward,
   Subtitles,
   Sun,
+  Timer,
   Unlock,
   Volume2,
   VolumeX,
@@ -33,6 +36,7 @@ import {
   formatServerInfo,
   pickPreferredLinkIndex,
   PLAYBACK_SPEEDS,
+  SLEEP_TIMER_MINUTES,
   type AppSettings,
   type AspectMode,
 } from '@/lib/playerPreferences';
@@ -48,8 +52,21 @@ interface SubtitleOption {
   url?: string;
 }
 
+interface AudioTrackOption {
+  id: string;
+  label: string;
+  lang: string;
+  kind: 'hls' | 'native';
+  index: number;
+  codec?: string;
+  channels?: string;
+}
+
+const ASPECT_ORDER: AspectMode[] = ['contain', 'cover', 'fill', '16:9', '4:3'];
+
 export const PlayerPage: React.FC<{
-  provider: Provider;
+  provider: Provider | null;
+  directStreamUrl?: string;
   episodeUrl: string;
   mediaUrl: string;
   title: string;
@@ -62,6 +79,7 @@ export const PlayerPage: React.FC<{
   onSwitchEpisode?: (episode: MediaItem) => void;
 }> = ({
   provider,
+  directStreamUrl,
   episodeUrl,
   mediaUrl,
   title,
@@ -80,6 +98,24 @@ export const PlayerPage: React.FC<{
   const hudTimerRef = useRef<number | null>(null);
   const lastTapRef = useRef<{ time: number; side: 'left' | 'right' } | null>(null);
 
+  // Web Audio boost & delay pipeline (only wired when same-origin/proxy to avoid CORS muting)
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const gainNodeRef = useRef<GainNode | null>(null);
+  const delayNodeRef = useRef<DelayNode | null>(null);
+  const mediaSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
+
+  // Pointer drag gesture tracking
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    mode: 'pending' | 'horizontal' | 'brightness' | 'volume';
+    baseTime: number;
+    baseBrightness: number;
+    baseVolume: number;
+    scrubSec: number;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [links, setLinks] = useState<StreamLink[]>([]);
@@ -89,11 +125,17 @@ export const PlayerPage: React.FC<{
   const [buffering, setBuffering] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [bufferedAheadSec, setBufferedAheadSec] = useState(0);
+  const [videoDims, setVideoDims] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(appSettings.defaultPlaybackSpeed);
   const [aspectMode, setAspectMode] = useState<AspectMode>(appSettings.defaultAspectMode);
   const [brightness, setBrightness] = useState(1);
+  const [audioBoostPercent, setAudioBoostPercent] = useState(appSettings.audioBoostPercent);
+  const [audioDelayMs, setAudioDelayMs] = useState(appSettings.audioDelayMs);
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number>(0);
+  const [showStats, setShowStats] = useState(false);
   const [locked, setLocked] = useState(false);
   const [hudVisible, setHudVisible] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -102,17 +144,20 @@ export const PlayerPage: React.FC<{
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [usingProxyFallback, setUsingProxyFallback] = useState(false);
 
-  const [seekBadge, setSeekBadge] = useState<{ label: string; side: 'left' | 'right' } | null>(
-    null
-  );
+  const [gestureBadge, setGestureBadge] = useState<{
+    label: string;
+    side: 'left' | 'right' | 'center';
+  } | null>(null);
   const [activePanel, setActivePanel] = useState<
-    null | 'servers' | 'speed' | 'subtitles' | 'brightness' | 'episodes'
+    null | 'servers' | 'audio' | 'speed' | 'subtitles' | 'brightness' | 'sleep' | 'episodes'
   >(null);
 
   const [hlsSubtitles, setHlsSubtitles] = useState<SubtitleOption[]>([]);
   const [activeSubtitleId, setActiveSubtitleId] = useState<string>(
     appSettings.defaultSubtitlesEnabled ? 'auto' : 'off'
   );
+  const [audioTracks, setAudioTracks] = useState<AudioTrackOption[]>([]);
+  const [activeAudioTrackId, setActiveAudioTrackId] = useState<string>('default');
 
   const activeLink = links[selectedIndex] || null;
   const proxyConfigured = !isDirectMode(getProxyBase());
@@ -121,6 +166,16 @@ export const PlayerPage: React.FC<{
       ? px(activeLink.url)
       : activeLink.url
     : '';
+
+  const isSameOriginAudioCapable = useMemo(() => {
+    if (!effectiveStreamUrl || typeof window === 'undefined') return false;
+    if (effectiveStreamUrl.startsWith('/')) return true;
+    try {
+      return new URL(effectiveStreamUrl, window.location.origin).origin === window.location.origin;
+    } catch {
+      return false;
+    }
+  }, [effectiveStreamUrl]);
 
   const formattedServers = useMemo(
     () => links.map((lnk, idx) => formatServerInfo(lnk, idx)),
@@ -149,6 +204,9 @@ export const PlayerPage: React.FC<{
     [hlsSubtitles, vttSubtitleOptions]
   );
 
+  const sourceLabel = provider?.name || 'Network Stream';
+  const providerHistoryId = provider?.internalName || 'network-stream';
+
   const resetHudTimer = useCallback(() => {
     setHudVisible(true);
     if (hudTimerRef.current) window.clearTimeout(hudTimerRef.current);
@@ -172,6 +230,23 @@ export const PlayerPage: React.FC<{
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  // Sleep Timer countdown
+  useEffect(() => {
+    if (sleepRemainingSec <= 0) return;
+    const id = window.setInterval(() => {
+      setSleepRemainingSec((prev) => {
+        if (prev <= 1) {
+          videoRef.current?.pause();
+          setGestureBadge({ label: 'Sleep Timer Paused', side: 'center' });
+          window.setTimeout(() => setGestureBadge(null), 1600);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [sleepRemainingSec > 0]);
+
   const persistProgress = useCallback(
     (pos: number, dur: number) => {
       if (!appSettings.rememberPosition || !Number.isFinite(pos) || pos <= 0) return;
@@ -180,19 +255,52 @@ export const PlayerPage: React.FC<{
         mediaUrl,
         title,
         poster,
-        providerInternalName: provider.internalName,
+        providerInternalName: providerHistoryId,
         positionSec: Math.round(pos),
         durationSec: Math.round(dur || 0),
         updatedAt: Date.now(),
       });
     },
-    [appSettings.rememberPosition, episodeUrl, mediaUrl, title, poster, provider.internalName]
+    [appSettings.rememberPosition, episodeUrl, mediaUrl, title, poster, providerHistoryId]
   );
 
   const fetchLinks = useCallback(async () => {
     setLoading(true);
     setError(null);
     setPlaybackError(null);
+
+    if (directStreamUrl) {
+      const isHls = /\.m3u8(\?|$)/i.test(directStreamUrl);
+      const directLink: StreamLink = {
+        name: title || 'Direct Stream',
+        url: directStreamUrl,
+        quality: 'Direct',
+        isHls,
+        source: 'Network URL',
+      };
+      setLinks([directLink]);
+      setSelectedIndex(0);
+      setUsingProxyFallback(false);
+      if (appSettings.rememberPosition) {
+        const saved = await getHistoryEntry(episodeUrl).catch(() => undefined);
+        if (saved && saved.positionSec > 5 && (!saved.durationSec || saved.positionSec < saved.durationSec - 10)) {
+          pendingResumeRef.current = saved.positionSec;
+          setResumedFromSec(saved.positionSec);
+        } else {
+          pendingResumeRef.current = null;
+          setResumedFromSec(null);
+        }
+      }
+      setLoading(false);
+      return;
+    }
+
+    if (!provider) {
+      setError('No active extension plugin or stream URL was provided.');
+      setLoading(false);
+      return;
+    }
+
     try {
       const [fetchedLinks, savedHistory] = await Promise.all([
         provider.links(episodeUrl),
@@ -226,7 +334,9 @@ export const PlayerPage: React.FC<{
       setLoading(false);
     }
   }, [
+    directStreamUrl,
     provider,
+    title,
     episodeUrl,
     initialServerIndex,
     appSettings.preferredQuality,
@@ -237,6 +347,54 @@ export const PlayerPage: React.FC<{
     void fetchLinks();
   }, [fetchLinks]);
 
+  // Wire GainNode & DelayNode safely ONLY on same-origin / proxy URLs so cross-origin audio never mutes
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !isSameOriginAudioCapable) return;
+    if (audioBoostPercent === 100 && audioDelayMs === 0 && !audioCtxRef.current) return;
+
+    try {
+      if (!audioCtxRef.current) {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const src = ctx.createMediaElementSource(video);
+        const delay = ctx.createDelay(1.0);
+        const gain = ctx.createGain();
+        src.connect(delay);
+        delay.connect(gain);
+        gain.connect(ctx.destination);
+        audioCtxRef.current = ctx;
+        mediaSourceRef.current = src;
+        delayNodeRef.current = delay;
+        gainNodeRef.current = gain;
+      }
+      if (audioCtxRef.current.state === 'suspended') {
+        void audioCtxRef.current.resume().catch(() => {});
+      }
+      if (gainNodeRef.current) {
+        gainNodeRef.current.gain.value = Math.max(0.5, Math.min(2.0, audioBoostPercent / 100));
+      }
+      if (delayNodeRef.current) {
+        delayNodeRef.current.delayTime.value = Math.max(0, audioDelayMs / 1000);
+      }
+    } catch {
+      // Non-fatal fallback to native audio
+    }
+  }, [audioBoostPercent, audioDelayMs, isSameOriginAudioCapable]);
+
+  useEffect(() => {
+    return () => {
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+        mediaSourceRef.current = null;
+        delayNodeRef.current = null;
+        gainNodeRef.current = null;
+      }
+    };
+  }, []);
+
   // Attach hls.js or native video
   useEffect(() => {
     const video = videoRef.current;
@@ -246,12 +404,61 @@ export const PlayerPage: React.FC<{
     hlsRef.current = null;
     setPlaybackError(null);
     setHlsSubtitles([]);
+    setAudioTracks([]);
+    setActiveAudioTrackId('default');
+    setVideoDims({ w: 0, h: 0 });
     setBuffering(true);
 
     const isHlsStream =
       Boolean(activeLink.isHls) || activeLink.url.toLowerCase().includes('.m3u8');
     const canTryProxyFallback =
       !usingProxyFallback && proxyConfigured && !activeLink.url.startsWith(getProxyBase());
+
+    const syncHlsAudioTracks = (hls: Hls) => {
+      const tracks = hls.audioTracks || [];
+      if (tracks.length === 0) {
+        setAudioTracks([]);
+        return;
+      }
+      const mapped: AudioTrackOption[] = tracks.map((t, idx) => ({
+        id: `hls-audio:${idx}`,
+        label: t.name || t.lang || `Audio Track ${idx + 1}`,
+        lang: (t.lang || 'und').toUpperCase(),
+        kind: 'hls',
+        index: idx,
+        codec: t.audioCodec || undefined,
+        channels: t.attrs?.CHANNELS ? `${t.attrs.CHANNELS}ch` : undefined,
+      }));
+      setAudioTracks(mapped);
+      if (hls.audioTrack >= 0) {
+        setActiveAudioTrackId(`hls-audio:${hls.audioTrack}`);
+      }
+    };
+
+    const syncNativeAudioTracks = () => {
+      const nativeTracks = (
+        video as HTMLVideoElement & {
+          audioTracks?: ArrayLike<{ id?: string; label?: string; language?: string; enabled: boolean }>;
+        }
+      ).audioTracks;
+      if (!nativeTracks || nativeTracks.length <= 1) return;
+      const mapped: AudioTrackOption[] = [];
+      let enabledId = 'native-audio:0';
+      for (let i = 0; i < nativeTracks.length; i++) {
+        const t = nativeTracks[i];
+        const id = `native-audio:${i}`;
+        if (t.enabled) enabledId = id;
+        mapped.push({
+          id,
+          label: t.label || t.language || `Track ${i + 1}`,
+          lang: (t.language || 'und').toUpperCase(),
+          kind: 'native',
+          index: i,
+        });
+      }
+      setAudioTracks(mapped);
+      setActiveAudioTrackId(enabledId);
+    };
 
     if (isHlsStream) {
       if (Hls.isSupported()) {
@@ -294,7 +501,12 @@ export const PlayerPage: React.FC<{
               hls.subtitleTrack = -1;
             }
           }
+          syncHlsAudioTracks(hls);
           void video.play().catch(() => {});
+        });
+        hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => syncHlsAudioTracks(hls));
+        hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_, data) => {
+          setActiveAudioTrackId(`hls-audio:${data.id}`);
         });
         hls.on(Hls.Events.ERROR, (_, data) => {
           if (data.fatal) {
@@ -312,6 +524,7 @@ export const PlayerPage: React.FC<{
         video.volume = volume;
         video.muted = muted;
         video.playbackRate = playbackRate;
+        video.addEventListener('loadedmetadata', syncNativeAudioTracks, { once: true });
         void video.play().catch(() => {});
       } else {
         setBuffering(false);
@@ -322,6 +535,7 @@ export const PlayerPage: React.FC<{
       video.volume = volume;
       video.muted = muted;
       video.playbackRate = playbackRate;
+      video.addEventListener('loadedmetadata', syncNativeAudioTracks, { once: true });
       void video.play().catch(() => {});
     }
 
@@ -335,7 +549,6 @@ export const PlayerPage: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveStreamUrl, selectedIndex, usingProxyFallback]);
 
-  // Apply playbackRate & textTracks when changed
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.playbackRate = playbackRate;
@@ -369,11 +582,16 @@ export const PlayerPage: React.FC<{
     }
   }, [activeSubtitleId, appSettings.defaultSubtitlesEnabled, allSubtitleOptions]);
 
-  // Periodic history save
+  // Periodic history save + buffer telemetry
   useEffect(() => {
     const id = window.setInterval(() => {
       const v = videoRef.current;
-      if (v && !v.paused && v.currentTime > 0) {
+      if (!v) return;
+      if (v.buffered && v.buffered.length > 0) {
+        const end = v.buffered.end(v.buffered.length - 1);
+        setBufferedAheadSec(Math.max(0, Math.round(end - v.currentTime)));
+      }
+      if (!v.paused && v.currentTime > 0) {
         persistProgress(v.currentTime, v.duration);
       }
     }, 3000);
@@ -407,11 +625,11 @@ export const PlayerPage: React.FC<{
       setCurrentTime(next);
       resetHudTimer();
       if (showFeedback) {
-        setSeekBadge({
+        setGestureBadge({
           label: `${delta > 0 ? '+' : ''}${delta}s`,
           side: delta < 0 ? 'left' : 'right',
         });
-        window.setTimeout(() => setSeekBadge(null), 650);
+        window.setTimeout(() => setGestureBadge(null), 650);
       }
     },
     [duration, resetHudTimer]
@@ -502,8 +720,30 @@ export const PlayerPage: React.FC<{
     setActivePanel(null);
   };
 
+  const handleSelectAudioTrack = (track: AudioTrackOption) => {
+    if (track.kind === 'hls' && hlsRef.current) {
+      hlsRef.current.audioTrack = track.index;
+      setActiveAudioTrackId(track.id);
+    } else if (track.kind === 'native' && videoRef.current) {
+      const nativeTracks = (
+        videoRef.current as HTMLVideoElement & {
+          audioTracks?: ArrayLike<{ enabled: boolean }>;
+        }
+      ).audioTracks;
+      if (nativeTracks) {
+        for (let i = 0; i < nativeTracks.length; i++) {
+          nativeTracks[i].enabled = i === track.index;
+        }
+        setActiveAudioTrackId(track.id);
+      }
+    }
+  };
+
   const cycleAspectMode = () => {
-    setAspectMode((prev) => (prev === 'contain' ? 'cover' : prev === 'cover' ? 'fill' : 'contain'));
+    setAspectMode((prev) => {
+      const nextIdx = (ASPECT_ORDER.indexOf(prev) + 1) % ASPECT_ORDER.length;
+      return ASPECT_ORDER[nextIdx];
+    });
     resetHudTimer();
   };
 
@@ -540,7 +780,87 @@ export const PlayerPage: React.FC<{
     }
   };
 
+  // MX / VLC style pointer swipe gestures (Horizontal seek, Left vertical brightness, Right vertical volume)
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (locked || !appSettings.enableGestures || activePanel || e.button !== 0) return;
+    const v = videoRef.current;
+    dragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      mode: 'pending',
+      baseTime: v?.currentTime || currentTime,
+      baseBrightness: brightness,
+      baseVolume: volume,
+      scrubSec: v?.currentTime || currentTime,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || locked || !appSettings.enableGestures) return;
+    const dx = e.clientX - d.startX;
+    const dy = e.clientY - d.startY;
+    const rect = e.currentTarget.getBoundingClientRect();
+
+    if (d.mode === 'pending') {
+      if (Math.abs(dx) < 18 && Math.abs(dy) < 18) return;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        d.mode = 'horizontal';
+      } else {
+        d.mode = e.clientX - rect.left < rect.width / 2 ? 'brightness' : 'volume';
+      }
+      suppressClickRef.current = true;
+    }
+
+    if (d.mode === 'horizontal') {
+      const deltaSec = Math.round((dx / Math.max(240, rect.width)) * 90);
+      const next = clampSeek(d.baseTime, deltaSec, duration || 0);
+      d.scrubSec = next;
+      const sign = deltaSec >= 0 ? '+' : '';
+      setGestureBadge({
+        label: `${sign}${deltaSec}s (${formatClock(next)})`,
+        side: 'center',
+      });
+    } else if (d.mode === 'brightness') {
+      const deltaB = (-dy / Math.max(180, rect.height)) * 0.9;
+      const nextB = clampBrightness(d.baseBrightness + deltaB);
+      setBrightness(nextB);
+      setGestureBadge({ label: `Brightness ${Math.round(nextB * 100)}%`, side: 'left' });
+    } else if (d.mode === 'volume') {
+      const deltaV = -dy / Math.max(180, rect.height);
+      const nextV = Math.max(0, Math.min(1, Math.round((d.baseVolume + deltaV) * 20) / 20));
+      setVolume(nextV);
+      setMuted(nextV === 0);
+      if (videoRef.current) {
+        videoRef.current.volume = nextV;
+        videoRef.current.muted = nextV === 0;
+      }
+      setGestureBadge({ label: `Volume ${Math.round(nextV * 100)}%`, side: 'right' });
+    }
+  };
+
+  const handlePointerUp = () => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    if (!d) return;
+    if (d.mode === 'horizontal' && videoRef.current) {
+      videoRef.current.currentTime = d.scrubSec;
+      setCurrentTime(d.scrubSec);
+      resetHudTimer();
+    }
+    if (d.mode !== 'pending') {
+      window.setTimeout(() => {
+        setGestureBadge(null);
+        suppressClickRef.current = false;
+      }, 350);
+    }
+  };
+
   const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     if (locked) {
       resetHudTimer();
       return;
@@ -574,12 +894,27 @@ export const PlayerPage: React.FC<{
   const videoObjectFitClass =
     aspectMode === 'cover'
       ? 'object-cover'
-      : aspectMode === 'fill'
+      : aspectMode === 'fill' || aspectMode === '16:9' || aspectMode === '4:3'
         ? 'object-fill'
         : 'object-contain';
 
+  const videoAspectWrapperClass =
+    aspectMode === '16:9'
+      ? 'aspect-video max-h-full max-w-full'
+      : aspectMode === '4:3'
+        ? 'aspect-[4/3] max-h-full max-w-full'
+        : 'h-full w-full';
+
   const aspectLabel =
-    aspectMode === 'cover' ? 'Zoom' : aspectMode === 'fill' ? 'Fill' : 'Fit';
+    aspectMode === 'cover'
+      ? 'Zoom'
+      : aspectMode === 'fill'
+        ? 'Fill'
+        : aspectMode === '16:9'
+          ? '16:9'
+          : aspectMode === '4:3'
+            ? '4:3'
+            : 'Fit';
 
   return (
     <div className="space-y-4 pb-10">
@@ -594,14 +929,14 @@ export const PlayerPage: React.FC<{
               onBack();
             }}
             aria-label="Back"
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-white/10 bg-[#121816] text-white hover:border-[#16A34A]/60 shrink-0"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] text-slate-900 dark:text-white hover:border-[#16A34A]/60 shrink-0 shadow-xs"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
           <div className="min-w-0">
-            <h1 className="truncate text-base font-bold text-white">{title}</h1>
-            <p className="truncate text-xs text-neutral-400">
-              {provider.name}
+            <h1 className="truncate text-base font-bold text-slate-900 dark:text-white">{title}</h1>
+            <p className="truncate text-xs text-slate-500 dark:text-neutral-400">
+              {sourceLabel}
               {activeServerInfo ? ` · ${activeServerInfo.serverName} (${activeServerInfo.qualityLabel})` : ''}
               {usingProxyFallback ? ' · Via Proxy' : ''}
               {resumedFromSec !== null ? ` · Resumed ${formatClock(resumedFromSec)}` : ''}
@@ -611,6 +946,19 @@ export const PlayerPage: React.FC<{
 
         {/* Quick Server Button & Next Episode outside stage */}
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowStats((s) => !s)}
+            className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+              showStats
+                ? 'border-[#16A34A] bg-[#16A34A]/15 text-[#15803D] dark:text-[#22C55E]'
+                : 'border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] text-slate-700 dark:text-neutral-200 hover:border-[#16A34A]/60'
+            }`}
+          >
+            <Activity className="h-4 w-4 text-[#16A34A] dark:text-[#22C55E]" />
+            <span>Stats</span>
+          </button>
+
           {links.length > 0 && (
             <button
               type="button"
@@ -618,9 +966,9 @@ export const PlayerPage: React.FC<{
               onClick={() =>
                 setActivePanel((p) => (p === 'servers' ? null : 'servers'))
               }
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#121816] px-3.5 text-xs font-semibold text-white hover:border-[#16A34A]/60 whitespace-nowrap"
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] px-3.5 text-xs font-semibold text-slate-900 dark:text-white hover:border-[#16A34A]/60 whitespace-nowrap"
             >
-              <Server className="h-4 w-4 text-[#22C55E]" />
+              <Server className="h-4 w-4 text-[#16A34A] dark:text-[#22C55E]" />
               <span>Servers ({links.length})</span>
             </button>
           )}
@@ -638,9 +986,9 @@ export const PlayerPage: React.FC<{
       </div>
 
       {loading ? (
-        <div className="aspect-video w-full rounded-2xl border border-white/10 bg-[#121816] flex flex-col items-center justify-center gap-3">
-          <Loader2 className="h-7 w-7 animate-spin text-[#22C55E]" />
-          <span className="text-sm text-neutral-300">Resolving servers &amp; stream links...</span>
+        <div className="aspect-video w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] flex flex-col items-center justify-center gap-3">
+          <Loader2 className="h-7 w-7 animate-spin text-[#16A34A] dark:text-[#22C55E]" />
+          <span className="text-sm text-slate-600 dark:text-neutral-300">Resolving servers &amp; stream links...</span>
         </div>
       ) : error ? (
         <ErrorBanner
@@ -649,10 +997,10 @@ export const PlayerPage: React.FC<{
           onOpenSettings={onOpenSettings}
         />
       ) : links.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-[#121816] p-8 text-center space-y-3">
-          <p className="text-sm font-semibold text-white">No stream links found</p>
-          <p className="text-xs text-neutral-400">
-            {provider.name} returned 0 playable links for this URL.
+        <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-8 text-center space-y-3">
+          <p className="text-sm font-semibold text-slate-900 dark:text-white">No stream links found</p>
+          <p className="text-xs text-slate-500 dark:text-neutral-400">
+            {sourceLabel} returned 0 playable links for this URL.
           </p>
           <button
             type="button"
@@ -666,85 +1014,127 @@ export const PlayerPage: React.FC<{
         <div
           ref={stageRef}
           onMouseMove={resetHudTimer}
-          className="relative overflow-hidden rounded-2xl border border-white/10 bg-black select-none"
+          data-testid="player-stage"
+          className="relative overflow-hidden rounded-2xl border border-slate-300 dark:border-white/10 bg-black select-none shadow-lg"
         >
           {/* Video Canvas */}
           <div
             onClick={handleStageClick}
-            className={`relative w-full bg-black ${isFullscreen ? 'h-screen' : 'aspect-video'}`}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            className={`relative flex w-full items-center justify-center bg-black touch-none ${
+              isFullscreen ? 'h-screen' : 'aspect-video'
+            }`}
           >
-            <video
-              ref={videoRef}
-              playsInline
-              crossOrigin="anonymous"
-              style={{ filter: `brightness(${brightness})` }}
-              onPlay={() => {
-                setPlaying(true);
-                setBuffering(false);
-              }}
-              onPlaying={() => setBuffering(false)}
-              onWaiting={() => setBuffering(true)}
-              onCanPlay={() => setBuffering(false)}
-              onPause={() => {
-                setPlaying(false);
-                setHudVisible(true);
-                if (videoRef.current) {
-                  persistProgress(videoRef.current.currentTime, videoRef.current.duration);
-                }
-              }}
-              onEnded={() => {
-                if (appSettings.autoPlayNext && nextEpisode && onSwitchEpisode) {
-                  onSwitchEpisode(nextEpisode);
-                }
-              }}
-              onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-              onLoadedMetadata={(e) => {
-                const dur = e.currentTarget.duration;
-                setDuration(Number.isFinite(dur) ? dur : 0);
-                if (
-                  pendingResumeRef.current !== null &&
-                  (!Number.isFinite(dur) || pendingResumeRef.current < dur - 5)
-                ) {
-                  e.currentTarget.currentTime = pendingResumeRef.current;
-                  setCurrentTime(pendingResumeRef.current);
-                  pendingResumeRef.current = null;
-                }
-              }}
-              onError={() => {
-                if (
-                  activeLink &&
-                  !usingProxyFallback &&
-                  proxyConfigured &&
-                  !activeLink.url.startsWith(getProxyBase())
-                ) {
-                  setUsingProxyFallback(true);
-                  return;
-                }
-                setBuffering(false);
-                setPlaybackError(
-                  `Stream failed on "${activeServerInfo?.serverName || 'Server'}". Try switching to another server below.`
-                );
-              }}
-              className={`h-full w-full ${videoObjectFitClass} transition-opacity duration-200`}
-            >
-              {vttSubtitleOptions.map((sub) => (
-                <track
-                  key={sub.id}
-                  kind="subtitles"
-                  label={sub.label}
-                  src={sub.url}
-                />
-              ))}
-            </video>
+            <div className={`flex items-center justify-center overflow-hidden ${videoAspectWrapperClass}`}>
+              <video
+                ref={videoRef}
+                playsInline
+                crossOrigin={isSameOriginAudioCapable ? 'anonymous' : undefined}
+                style={{ filter: `brightness(${brightness})` }}
+                onPlay={() => {
+                  setPlaying(true);
+                  setBuffering(false);
+                }}
+                onPlaying={() => setBuffering(false)}
+                onWaiting={() => setBuffering(true)}
+                onCanPlay={() => setBuffering(false)}
+                onPause={() => {
+                  setPlaying(false);
+                  setHudVisible(true);
+                  if (videoRef.current) {
+                    persistProgress(videoRef.current.currentTime, videoRef.current.duration);
+                  }
+                }}
+                onEnded={() => {
+                  if (appSettings.autoPlayNext && nextEpisode && onSwitchEpisode) {
+                    onSwitchEpisode(nextEpisode);
+                  }
+                }}
+                onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+                onLoadedMetadata={(e) => {
+                  const dur = e.currentTarget.duration;
+                  setDuration(Number.isFinite(dur) ? dur : 0);
+                  setVideoDims({
+                    w: e.currentTarget.videoWidth || 0,
+                    h: e.currentTarget.videoHeight || 0,
+                  });
+                  if (
+                    pendingResumeRef.current !== null &&
+                    (!Number.isFinite(dur) || pendingResumeRef.current < dur - 5)
+                  ) {
+                    e.currentTarget.currentTime = pendingResumeRef.current;
+                    setCurrentTime(pendingResumeRef.current);
+                    pendingResumeRef.current = null;
+                  }
+                }}
+                onError={() => {
+                  if (
+                    activeLink &&
+                    !usingProxyFallback &&
+                    proxyConfigured &&
+                    !activeLink.url.startsWith(getProxyBase())
+                  ) {
+                    setUsingProxyFallback(true);
+                    return;
+                  }
+                  setBuffering(false);
+                  setPlaybackError(
+                    `Stream failed on "${activeServerInfo?.serverName || 'Server'}". Try switching to another server or check CORS proxy.`
+                  );
+                }}
+                className={`h-full w-full ${videoObjectFitClass} transition-opacity duration-200`}
+              >
+                {vttSubtitleOptions.map((sub) => (
+                  <track
+                    key={sub.id}
+                    kind="subtitles"
+                    label={sub.label}
+                    src={sub.url}
+                  />
+                ))}
+              </video>
+            </div>
 
-            {/* Double-Tap Seek Feedback Badge */}
-            {seekBadge && (
+            {/* Codec / Stream Stats HUD (MPV / Just Player style) */}
+            {showStats && (
               <div
-                className={`pointer-events-none absolute top-1/2 -translate-y-1/2 rounded-2xl bg-black/75 border border-[#22C55E]/40 px-4 py-2 text-sm font-mono-tabular font-bold text-[#22C55E] ${
-                  seekBadge.side === 'left' ? 'left-8' : 'right-8'
+                onClick={(e) => e.stopPropagation()}
+                data-testid="player-stats-hud"
+                className="pointer-events-auto absolute top-14 left-4 z-10 rounded-xl border border-white/15 bg-black/80 px-3 py-2 text-[11px] font-mono-tabular text-neutral-200 backdrop-blur-md space-y-0.5"
+              >
+                <p className="font-bold text-[#22C55E]">
+                  Stream Stats · {activeServerInfo?.formatLabel || 'VIDEO'}
+                </p>
+                <p>
+                  Resolution: {videoDims.w > 0 ? `${videoDims.w}×${videoDims.h}` : 'Probing'} · Fit: {aspectLabel}
+                </p>
+                <p>
+                  Speed: {playbackRate}x · Buffer: +{bufferedAheadSec}s
+                </p>
+                <p>
+                  Audio: Boost {audioBoostPercent}% · Sync {audioDelayMs >= 0 ? `+${audioDelayMs}` : audioDelayMs}ms · Tracks {Math.max(1, audioTracks.length)}
+                </p>
+                <p>
+                  Host: {activeServerInfo?.host || 'stream'}
+                </p>
+              </div>
+            )}
+
+            {/* Double-Tap / Gesture Feedback Badge */}
+            {gestureBadge && (
+              <div
+                className={`pointer-events-none absolute top-1/2 -translate-y-1/2 rounded-2xl bg-black/80 border border-[#22C55E]/40 px-4 py-2 text-sm font-mono-tabular font-bold text-[#22C55E] ${
+                  gestureBadge.side === 'left'
+                    ? 'left-8'
+                    : gestureBadge.side === 'right'
+                      ? 'right-8'
+                      : 'left-1/2 -translate-x-1/2'
                 }`}
               >
-                {seekBadge.label}
+                {gestureBadge.label}
               </div>
             )}
 
@@ -757,7 +1147,7 @@ export const PlayerPage: React.FC<{
               </div>
             )}
 
-            {/* Locked Controls Mode Overlay */}
+            {/* Kids / Screen Lock Mode Overlay */}
             {locked && hudVisible && (
               <div
                 onClick={(e) => e.stopPropagation()}
@@ -777,7 +1167,7 @@ export const PlayerPage: React.FC<{
               </div>
             )}
 
-            {/* Unlocked Cinema HUD Overlay */}
+            {/* Unlocked Pro Cinema HUD Overlay */}
             {!locked && (
               <div
                 className={`absolute inset-0 flex flex-col justify-between transition-opacity duration-200 ${
@@ -794,6 +1184,7 @@ export const PlayerPage: React.FC<{
                     {activeServerInfo && (
                       <p className="truncate text-[11px] font-mono-tabular text-[#22C55E]">
                         {activeServerInfo.serverName} · {activeServerInfo.qualityLabel} · {activeServerInfo.formatLabel}
+                        {sleepRemainingSec > 0 ? ` · Sleep ${formatClock(sleepRemainingSec)}` : ''}
                       </p>
                     )}
                   </div>
@@ -823,12 +1214,26 @@ export const PlayerPage: React.FC<{
 
                     <button
                       type="button"
+                      onClick={() => setShowStats((s) => !s)}
+                      aria-label="Stream stats"
+                      title="Stream Stats"
+                      className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border text-white ${
+                        showStats
+                          ? 'bg-[#16A34A]/30 border-[#22C55E]'
+                          : 'bg-black/60 border-white/15 hover:border-[#22C55E]'
+                      }`}
+                    >
+                      <Activity className="h-3.5 w-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => {
                         setLocked(true);
                         setActivePanel(null);
                       }}
                       aria-label="Lock player controls"
-                      title="Lock Controls"
+                      title="Kids / Screen Lock"
                       className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl bg-black/60 border border-white/15 text-white hover:border-[#22C55E]"
                     >
                       <Lock className="h-3.5 w-3.5" />
@@ -902,7 +1307,7 @@ export const PlayerPage: React.FC<{
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    {/* Left: Volume + Brightness */}
+                    {/* Left: Volume */}
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -940,8 +1345,26 @@ export const PlayerPage: React.FC<{
                       />
                     </div>
 
-                    {/* Right: Speed, Captions, Brightness, Aspect, PiP, Fullscreen */}
+                    {/* Right: Audio Tracks & Boost, Speed, Captions, Sleep Timer, Brightness, Aspect, PiP, Fullscreen */}
                     <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        data-testid="player-audio-btn"
+                        onClick={() =>
+                          setActivePanel((p) => (p === 'audio' ? null : 'audio'))
+                        }
+                        className="min-h-[40px] inline-flex items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-white hover:bg-white/10"
+                        title="Audio Tracks, Boost & Sync"
+                      >
+                        <AudioLines className="h-4 w-4 text-[#22C55E]" />
+                        <span className="hidden sm:inline">Audio</span>
+                        {audioBoostPercent > 100 && (
+                          <span className="text-[10px] font-mono-tabular text-[#22C55E]">
+                            {audioBoostPercent}%
+                          </span>
+                        )}
+                      </button>
+
                       <button
                         type="button"
                         onClick={() =>
@@ -968,6 +1391,24 @@ export const PlayerPage: React.FC<{
 
                       <button
                         type="button"
+                        data-testid="player-sleep-btn"
+                        onClick={() =>
+                          setActivePanel((p) => (p === 'sleep' ? null : 'sleep'))
+                        }
+                        aria-label="Sleep Timer"
+                        title="Sleep Timer"
+                        className={`min-h-[40px] inline-flex items-center gap-1 rounded-xl px-2 text-xs font-mono-tabular hover:bg-white/10 ${
+                          sleepRemainingSec > 0 ? 'text-[#22C55E]' : 'text-white'
+                        }`}
+                      >
+                        <Timer className="h-4 w-4" />
+                        {sleepRemainingSec > 0 && (
+                          <span>{Math.ceil(sleepRemainingSec / 60)}m</span>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() =>
                           setActivePanel((p) => (p === 'brightness' ? null : 'brightness'))
                         }
@@ -982,7 +1423,7 @@ export const PlayerPage: React.FC<{
                         type="button"
                         onClick={cycleAspectMode}
                         className="min-h-[40px] inline-flex items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-white hover:bg-white/10"
-                        title="Aspect Ratio"
+                        title="Aspect Ratio & Scaling"
                       >
                         <Expand className="h-3.5 w-3.5" />
                         <span>{aspectLabel}</span>
@@ -1049,7 +1490,7 @@ export const PlayerPage: React.FC<{
             )}
           </div>
 
-          {/* Slide-Over Panel Inside Stage for Servers / Speed / CC / Brightness / Episodes */}
+          {/* Slide-Over Panel Inside Stage for Servers / Audio / Speed / CC / Sleep / Brightness / Episodes */}
           {activePanel && (
             <div
               onClick={(e) => e.stopPropagation()}
@@ -1059,13 +1500,17 @@ export const PlayerPage: React.FC<{
                 <h2 className="text-sm font-bold text-white">
                   {activePanel === 'servers'
                     ? `Select Server (${links.length})`
-                    : activePanel === 'speed'
-                      ? 'Playback Speed'
-                      : activePanel === 'subtitles'
-                        ? 'Subtitles / Captions'
-                        : activePanel === 'brightness'
-                          ? 'Screen Brightness'
-                          : `Episodes (${episodes.length})`}
+                    : activePanel === 'audio'
+                      ? 'Audio Tracks, Boost & Sync'
+                      : activePanel === 'speed'
+                        ? 'Playback Speed'
+                        : activePanel === 'subtitles'
+                          ? 'Subtitles / Captions'
+                          : activePanel === 'sleep'
+                            ? 'Sleep Timer'
+                            : activePanel === 'brightness'
+                              ? 'Screen Brightness'
+                              : `Episodes (${episodes.length})`}
                 </h2>
                 <button
                   type="button"
@@ -1104,6 +1549,87 @@ export const PlayerPage: React.FC<{
                       </button>
                     );
                   })}
+
+                {activePanel === 'audio' && (
+                  <div className="space-y-3">
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                        Audio Tracks ({Math.max(1, audioTracks.length)})
+                      </p>
+                      {audioTracks.length === 0 ? (
+                        <div className="rounded-xl border border-[#16A34A] bg-[#16A34A]/15 px-3 py-2.5 flex items-center justify-between text-xs text-white">
+                          <span>Default Audio Track</span>
+                          <Check className="h-4 w-4 text-[#22C55E]" />
+                        </div>
+                      ) : (
+                        audioTracks.map((trk) => {
+                          const active = activeAudioTrackId === trk.id;
+                          return (
+                            <button
+                              key={trk.id}
+                              type="button"
+                              onClick={() => handleSelectAudioTrack(trk)}
+                              className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs ${
+                                active
+                                  ? 'border-[#16A34A] bg-[#16A34A]/15 text-[#22C55E]'
+                                  : 'border-white/10 bg-[#121816] text-white'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold">{trk.label}</p>
+                                <p className="text-[10px] font-mono-tabular text-neutral-400">
+                                  {[trk.lang, trk.channels, trk.codec].filter(Boolean).join(' · ')}
+                                </p>
+                              </div>
+                              {active && <Check className="h-4 w-4 shrink-0" />}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div className="rounded-xl border border-white/10 bg-[#121816] p-3 space-y-2">
+                      <div className="flex items-center justify-between text-xs text-white">
+                        <span>Software Volume Boost</span>
+                        <span className="font-mono-tabular text-[#22C55E]">{audioBoostPercent}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={100}
+                        max={200}
+                        step={10}
+                        value={audioBoostPercent}
+                        onChange={(e) => setAudioBoostPercent(Number(e.target.value))}
+                        aria-label="Player volume boost"
+                        className="w-full cursor-pointer accent-[#22C55E]"
+                      />
+                      {!isSameOriginAudioCapable && (
+                        <p className="text-[10px] text-neutral-400">
+                          Web Gain/Sync applies to same-origin or Proxy streams; native Android APK boosts all streams via LoudnessEnhancer.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl border border-white/10 bg-[#121816] p-3 space-y-2">
+                      <div className="flex items-center justify-between text-xs text-white">
+                        <span>Audio Sync Delay</span>
+                        <span className="font-mono-tabular text-[#22C55E]">
+                          {audioDelayMs >= 0 ? `+${audioDelayMs}` : audioDelayMs} ms
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={500}
+                        step={50}
+                        value={Math.max(0, audioDelayMs)}
+                        onChange={(e) => setAudioDelayMs(Number(e.target.value))}
+                        aria-label="Audio sync delay"
+                        className="w-full cursor-pointer accent-[#22C55E]"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {activePanel === 'speed' &&
                   PLAYBACK_SPEEDS.map((spd) => {
@@ -1175,6 +1701,32 @@ export const PlayerPage: React.FC<{
                   </>
                 )}
 
+                {activePanel === 'sleep' &&
+                  SLEEP_TIMER_MINUTES.map((mins) => {
+                    const active =
+                      mins === 0
+                        ? sleepRemainingSec === 0
+                        : sleepRemainingSec > (mins - 15) * 60 && sleepRemainingSec <= mins * 60;
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => {
+                          setSleepRemainingSec(mins * 60);
+                          setActivePanel(null);
+                        }}
+                        className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border px-3 text-xs font-semibold ${
+                          active
+                            ? 'border-[#16A34A] bg-[#16A34A]/15 text-[#22C55E]'
+                            : 'border-white/10 bg-[#121816] text-white'
+                        }`}
+                      >
+                        <span>{mins === 0 ? 'Off (No Timer)' : `Stop after ${mins} minutes`}</span>
+                        {active && <Check className="h-4 w-4" />}
+                      </button>
+                    );
+                  })}
+
                 {activePanel === 'brightness' && (
                   <div className="space-y-3 rounded-xl border border-white/10 bg-[#121816] p-3">
                     <div className="flex items-center justify-between text-xs text-white">
@@ -1237,10 +1789,10 @@ export const PlayerPage: React.FC<{
       {links.length > 1 && (
         <section className="space-y-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-neutral-400">
               Available Servers ({links.length})
             </h2>
-            <span className="text-[11px] text-neutral-500">
+            <span className="text-[11px] text-slate-400 dark:text-neutral-500">
               Switching keeps your exact timestamp
             </span>
           </div>
@@ -1254,12 +1806,12 @@ export const PlayerPage: React.FC<{
                   onClick={() => handleServerSwitch(srv.index)}
                   className={`min-h-[44px] shrink-0 rounded-xl border px-3.5 py-2 text-left transition-colors ${
                     active
-                      ? 'border-[#16A34A] bg-[#16A34A]/15 text-white'
-                      : 'border-white/10 bg-[#121816] text-neutral-300 hover:border-white/25'
+                      ? 'border-[#16A34A] bg-[#16A34A]/15 text-slate-900 dark:text-white'
+                      : 'border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] text-slate-700 dark:text-neutral-300 hover:border-[#16A34A]/40'
                   }`}
                 >
                   <p className="text-xs font-semibold whitespace-nowrap">{srv.serverName}</p>
-                  <p className="text-[10px] font-mono-tabular text-neutral-400 whitespace-nowrap">
+                  <p className="text-[10px] font-mono-tabular text-slate-500 dark:text-neutral-400 whitespace-nowrap">
                     {srv.qualityLabel} · {srv.formatLabel}
                   </p>
                 </button>

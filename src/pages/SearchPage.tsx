@@ -20,7 +20,6 @@ export const SearchPage: React.FC<{
   const [loading, setLoading] = useState(false);
   const [groups, setGroups] = useState<SearchResultGroup[]>([]);
 
-  // 500ms debounce on search query
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedQuery(query.trim());
@@ -83,21 +82,21 @@ export const SearchPage: React.FC<{
     <div className="space-y-6 pb-8">
       <div className="flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
-          <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+          <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-neutral-400" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search movies, series, channels..."
             aria-label="Search query"
-            className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121816] pl-10 pr-10 text-sm text-white placeholder:text-neutral-500 focus:border-[#16A34A] focus:outline-none"
+            className="min-h-[44px] w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] pl-10 pr-10 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus:border-[#16A34A] focus:outline-none"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear search"
-              className="absolute right-1.5 top-1/2 flex min-h-[36px] min-w-[36px] -translate-y-1/2 items-center justify-center rounded-lg text-neutral-400 hover:text-white"
+              className="absolute right-1.5 top-1/2 flex min-h-[36px] min-w-[36px] -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -108,7 +107,7 @@ export const SearchPage: React.FC<{
           value={providerFilter}
           onChange={(e) => setProviderFilter(e.target.value)}
           aria-label="Filter by provider"
-          className="min-h-[44px] rounded-xl border border-white/10 bg-[#121816] px-3 text-sm text-white focus:border-[#16A34A] focus:outline-none sm:w-64"
+          className="min-h-[44px] rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] px-3 text-sm text-slate-900 dark:text-white focus:border-[#16A34A] focus:outline-none sm:w-64"
         >
           <option value="all">All Active Providers ({providers.length})</option>
           {providers.map((p) => (
@@ -120,8 +119,8 @@ export const SearchPage: React.FC<{
       </div>
 
       {!debouncedQuery ? (
-        <div className="rounded-2xl border border-white/10 bg-[#121816] p-8 text-center">
-          <p className="text-sm font-medium text-neutral-300">
+        <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-8 text-center">
+          <p className="text-sm font-medium text-slate-600 dark:text-neutral-300">
             Type a title to search across enabled providers (500ms debounce).
           </p>
         </div>
@@ -132,8 +131,10 @@ export const SearchPage: React.FC<{
           {groups.map((g) => (
             <section key={g.provider.internalName} className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-white">{g.provider.name}</h2>
-                <span className="text-xs font-mono-tabular text-neutral-400">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                  {g.provider.name}
+                </h2>
+                <span className="text-xs font-mono-tabular text-slate-500 dark:text-neutral-400">
                   {g.items.length} results
                 </span>
               </div>
@@ -141,7 +142,9 @@ export const SearchPage: React.FC<{
               {g.error ? (
                 <ErrorBanner error={g.error} onOpenSettings={onOpenSettings} />
               ) : g.items.length === 0 ? (
-                <p className="text-xs text-neutral-500">No matches from {g.provider.name}.</p>
+                <p className="text-xs text-slate-500 dark:text-neutral-500">
+                  No matches from {g.provider.name}.
+                </p>
               ) : (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
                   {g.items.map((item) => (
@@ -157,8 +160,8 @@ export const SearchPage: React.FC<{
           ))}
 
           {groups.every((g) => !g.error) && totalResults === 0 && (
-            <div className="rounded-2xl border border-white/10 bg-[#121816] p-8 text-center">
-              <p className="text-sm font-medium text-neutral-300">
+            <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-8 text-center">
+              <p className="text-sm font-medium text-slate-600 dark:text-neutral-300">
                 No results found for &ldquo;{debouncedQuery}&rdquo;.
               </p>
             </div>

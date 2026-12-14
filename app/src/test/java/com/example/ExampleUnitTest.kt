@@ -43,16 +43,22 @@ class ExampleUnitTest {
     fun appSettings_normalizesOutOfRangeValues() {
         val normalized = com.example.provider.AppSettings.normalize(
             com.example.provider.AppSettings(
+                themeMode = "neon",
                 defaultPlaybackSpeed = 9.0f,
                 seekIncrementSec = 42,
                 defaultResizeMode = 9,
                 preferredQuality = "8k",
+                decoderMode = "invalid",
+                audioBoostPercent = 500,
             )
         )
+        assertEquals("dark", normalized.themeMode)
         assertEquals(1.0f, normalized.defaultPlaybackSpeed, 0.001f)
         assertEquals(10, normalized.seekIncrementSec)
         assertEquals(2, normalized.defaultResizeMode)
         assertEquals("auto", normalized.preferredQuality)
+        assertEquals("auto", normalized.decoderMode)
+        assertEquals(200, normalized.audioBoostPercent)
     }
 
     @Test

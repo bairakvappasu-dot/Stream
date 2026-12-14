@@ -1,13 +1,27 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bookmark, Home, Search, Settings, ShieldCheck } from 'lucide-react';
+import {
+  Bookmark,
+  Home,
+  Moon,
+  Search,
+  Settings,
+  ShieldCheck,
+  Sun,
+} from 'lucide-react';
 import {
   getActiveProviderId,
   loadAppSettings,
   loadProxyUrl,
+  saveAppSettings,
   seedDefaultPluginsIfNeeded,
   setActiveProviderId,
 } from '@/lib/db';
-import { DEFAULT_APP_SETTINGS, type AppSettings } from '@/lib/playerPreferences';
+import {
+  DEFAULT_APP_SETTINGS,
+  resolveEffectiveDark,
+  validateDirectStreamUrl,
+  type AppSettings,
+} from '@/lib/playerPreferences';
 import { resolveEnabledProviders } from '@/lib/plugins';
 import { runFullSafetyScanAndHeal } from '@/lib/securityGuard';
 import type { HistoryEntry, MediaItem, Provider } from '@/lib/types';
@@ -27,7 +41,8 @@ type RouteState =
   | { page: 'details'; provider: Provider; item: MediaItem }
   | {
       page: 'player';
-      provider: Provider;
+      provider: Provider | null;
+      directStreamUrl?: string;
       episodeUrl: string;
       mediaUrl: string;
       title: string;
@@ -54,6 +69,11 @@ export function App() {
   >([]);
   const [activeProviderId, setActiveProvIdState] = useState<string>('');
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [systemDark, setSystemDark] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? true
+      : true
+  );
   const [booting, setBooting] = useState(true);
 
   const reloadProviders = useCallback(async () => {
@@ -81,9 +101,23 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.documentElement.classList.add('dark');
     void reloadProviders();
   }, [reloadProviders]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const listener = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    setSystemDark(mq.matches);
+    mq.addEventListener?.('change', listener);
+    return () => mq.removeEventListener?.('change', listener);
+  }, []);
+
+  const isDark = resolveEffectiveDark(appSettings.themeMode, systemDark);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [isDark]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -113,6 +147,12 @@ export function App() {
       window.location.hash = `#/${tab}`;
     }
     setRouteStack([{ page: tab }]);
+  };
+
+  const handleToggleQuickTheme = async () => {
+    const nextMode = isDark ? 'light' : 'dark';
+    const updated = await saveAppSettings({ themeMode: nextMode });
+    setAppSettings(updated);
   };
 
   const handleSelectProvider = (internalName: string) => {
@@ -148,6 +188,27 @@ export function App() {
     });
   };
 
+  const handlePlayDirectStream = (rawUrl: string, customTitle?: string) => {
+    const cleanUrl = validateDirectStreamUrl(rawUrl);
+    let derivedName = customTitle?.trim() || '';
+    if (!derivedName) {
+      try {
+        derivedName = new URL(cleanUrl).pathname.split('/').pop() || 'Network Stream';
+      } catch {
+        derivedName = 'Network Stream';
+      }
+    }
+    pushRoute({
+      page: 'player',
+      provider: null,
+      directStreamUrl: cleanUrl,
+      episodeUrl: cleanUrl,
+      mediaUrl: cleanUrl,
+      title: derivedName,
+      parentTitle: derivedName,
+    });
+  };
+
   const handleSwitchEpisodeInPlayer = (episode: MediaItem) => {
     setRouteStack((prev) => {
       const top = prev[prev.length - 1];
@@ -169,6 +230,18 @@ export function App() {
   };
 
   const handleResumeHistory = (entry: HistoryEntry) => {
+    if (entry.providerInternalName === 'network-stream') {
+      pushRoute({
+        page: 'player',
+        provider: null,
+        directStreamUrl: entry.mediaUrl,
+        episodeUrl: entry.url,
+        mediaUrl: entry.mediaUrl,
+        title: entry.title,
+        poster: entry.poster,
+      });
+      return;
+    }
     const prov =
       providers.find((p) => p.internalName === entry.providerInternalName) || activeProvider;
     if (!prov) {
@@ -186,25 +259,25 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0F0E] text-[#F2F5F4] flex flex-col">
+    <div className="min-h-screen bg-[#F6F8F7] text-slate-900 dark:bg-[#0B0F0E] dark:text-[#F2F5F4] flex flex-col transition-colors duration-200">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 h-12 md:h-14 border-b border-white/10 bg-[#0B0F0E]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-6 px-4 sm:px-6">
+      <header className="sticky top-0 z-30 h-12 md:h-14 border-b border-slate-200 dark:border-white/10 bg-white/95 dark:bg-[#0B0F0E]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
           <button
             type="button"
             onClick={() => switchTopTab('home')}
-            className="flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
           >
             <img
               src={spidyLogo}
               alt="SPIDY STREAM"
               referrerPolicy="no-referrer"
-              className="h-8 w-8 rounded-lg border border-[#22C55E]/40 object-cover shrink-0"
+              className="h-8 w-8 rounded-lg border border-[#16A34A]/40 object-cover shrink-0"
             />
             <span>SPIDY STREAM</span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-neutral-400">
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-neutral-400">
             {(
               [
                 { id: 'home', label: 'Home' },
@@ -220,8 +293,8 @@ export function App() {
                   type="button"
                   data-testid={`nav-${navItem.id}`}
                   onClick={() => switchTopTab(navItem.id)}
-                  className={`whitespace-nowrap shrink-0 transition-colors hover:text-white ${
-                    active ? 'text-[#22C55E] underline underline-offset-8' : ''
+                  className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-950 dark:hover:text-white ${
+                    active ? 'text-[#15803D] dark:text-[#22C55E] underline underline-offset-8' : ''
                   }`}
                 >
                   {navItem.label}
@@ -233,13 +306,25 @@ export function App() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              data-testid="theme-toggle-btn"
+              onClick={() => void handleToggleQuickTheme()}
+              aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              title={isDark ? 'Light Mode' : 'Dark Mode'}
+              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#121816] text-slate-700 dark:text-neutral-200 hover:border-[#16A34A]/60 transition-colors shrink-0"
+            >
+              {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-slate-700" />}
+            </button>
+
+            <button
+              type="button"
               onClick={() => switchTopTab('settings')}
               aria-label="Security Shield"
               title="Security Shield & Auto-Heal"
-              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-white/10 bg-[#121816] text-[#22C55E] hover:border-[#16A34A]/60 transition-colors shrink-0"
+              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#121816] text-[#15803D] dark:text-[#22C55E] hover:border-[#16A34A]/60 transition-colors shrink-0"
             >
               <ShieldCheck className="h-4 w-4" />
             </button>
+
             <button
               type="button"
               onClick={() => switchTopTab('settings')}
@@ -255,7 +340,7 @@ export function App() {
       {/* Main Content */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-20 sm:px-6 md:pb-10">
         {booting ? (
-          <div className="py-12 text-center text-sm text-neutral-400">
+          <div className="py-12 text-center text-sm text-slate-500 dark:text-neutral-400">
             Loading extensions &amp; settings...
           </div>
         ) : activeRoute.page === 'home' ? (
@@ -263,9 +348,12 @@ export function App() {
             providers={providers}
             activeProvider={activeProvider}
             pluginErrors={pluginErrors}
+            isDark={isDark}
+            onToggleTheme={() => void handleToggleQuickTheme()}
             onSelectProvider={handleSelectProvider}
             onOpenDetails={handleOpenDetails}
             onResumeHistory={handleResumeHistory}
+            onPlayDirectStream={handlePlayDirectStream}
             onOpenSettings={() => switchTopTab('settings')}
           />
         ) : activeRoute.page === 'search' ? (
@@ -285,6 +373,7 @@ export function App() {
             appSettings={appSettings}
             onSettingsChange={setAppSettings}
             onPluginsChanged={reloadProviders}
+            onPlayDirectStream={handlePlayDirectStream}
           />
         ) : activeRoute.page === 'details' ? (
           <DetailsPage
@@ -297,6 +386,7 @@ export function App() {
         ) : (
           <PlayerPage
             provider={activeRoute.provider}
+            directStreamUrl={activeRoute.directStreamUrl}
             episodeUrl={activeRoute.episodeUrl}
             mediaUrl={activeRoute.mediaUrl}
             title={activeRoute.title}
@@ -312,7 +402,7 @@ export function App() {
       </main>
 
       {/* Mobile Fixed Bottom Navigation */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 h-14 pb-safe border-t border-white/10 bg-[#0B0F0E]/95 backdrop-blur-md md:hidden">
+      <nav className="fixed bottom-0 inset-x-0 z-40 h-14 pb-safe border-t border-slate-200 dark:border-white/10 bg-white/95 dark:bg-[#0B0F0E]/95 backdrop-blur-md md:hidden">
         <div className="grid h-full grid-cols-4 items-center">
           {(
             [
@@ -330,7 +420,7 @@ export function App() {
                 type="button"
                 onClick={() => switchTopTab(tab.id)}
                 className={`flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
-                  active ? 'text-[#22C55E]' : 'text-neutral-400'
+                  active ? 'text-[#15803D] dark:text-[#22C55E]' : 'text-slate-500 dark:text-neutral-400'
                 }`}
               >
                 <Icon className="h-5 w-5" />

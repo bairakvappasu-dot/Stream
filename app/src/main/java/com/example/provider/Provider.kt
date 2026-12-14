@@ -118,6 +118,7 @@ data class PlaybackHistoryEntry(
 )
 
 data class AppSettings(
+    val themeMode: String = "dark", // dark, light, system
     val defaultPlaybackSpeed: Float = 1.0f,
     val seekIncrementSec: Int = 10,
     val autoPlayNext: Boolean = true,
@@ -126,13 +127,21 @@ data class AppSettings(
     val preferredQuality: String = "auto", // auto, 1080p, 720p, 480p
     val playerGesturesEnabled: Boolean = true,
     val defaultSubtitlesEnabled: Boolean = true,
+    val decoderMode: String = "auto", // auto, hw, sw
+    val audioBoostPercent: Int = 100, // 100..200
+    val backgroundPlay: Boolean = true,
+    val autoFrameRate: Boolean = true,
 ) {
     companion object {
-        val VALID_SPEEDS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+        val VALID_THEMES = listOf("dark", "light", "system")
+        val VALID_SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f)
         val VALID_SEEK_STEPS = listOf(5, 10, 15, 30)
         val VALID_QUALITIES = listOf("auto", "1080p", "720p", "480p")
+        val VALID_DECODERS = listOf("auto", "hw", "sw")
+        val VALID_SLEEP_MINUTES = listOf(0, 15, 30, 45, 60)
 
         fun normalize(raw: AppSettings): AppSettings = AppSettings(
+            themeMode = if (raw.themeMode in VALID_THEMES) raw.themeMode else "dark",
             defaultPlaybackSpeed = if (raw.defaultPlaybackSpeed in VALID_SPEEDS) raw.defaultPlaybackSpeed else 1.0f,
             seekIncrementSec = if (raw.seekIncrementSec in VALID_SEEK_STEPS) raw.seekIncrementSec else 10,
             autoPlayNext = raw.autoPlayNext,
@@ -141,6 +150,10 @@ data class AppSettings(
             preferredQuality = if (raw.preferredQuality in VALID_QUALITIES) raw.preferredQuality else "auto",
             playerGesturesEnabled = raw.playerGesturesEnabled,
             defaultSubtitlesEnabled = raw.defaultSubtitlesEnabled,
+            decoderMode = if (raw.decoderMode in VALID_DECODERS) raw.decoderMode else "auto",
+            audioBoostPercent = raw.audioBoostPercent.coerceIn(100, 200),
+            backgroundPlay = raw.backgroundPlay,
+            autoFrameRate = raw.autoFrameRate,
         )
     }
 }
