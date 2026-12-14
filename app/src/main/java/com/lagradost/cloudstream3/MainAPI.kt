@@ -700,7 +700,7 @@ fun LoadResponse?.isEpisodeBased(): Boolean {
 }
 
 fun LoadResponse?.isAnimeBased(): Boolean {
-    return this is AnimeLoadResponse || this?.type.isAnimeOp()
+    return this is AnimeLoadResponse || this?.type?.isAnimeOp() == true
 }
 
 interface EpisodeResponse {
