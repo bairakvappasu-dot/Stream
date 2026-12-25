@@ -25,10 +25,16 @@ import com.example.provider.SecurityGuard
 import com.example.provider.SpidyStorage
 import com.example.provider.StreamLink
 import com.example.provider.WatchlistEntry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.lang.reflect.InvocationTargetException
 
 enum class MainTab {
     HOME,
@@ -141,14 +147,61 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
     private fun bootFromStorage() {
         viewModelScope.launch {
             loading = true
-            appSettings = storage.getSettings()
-            repos = storage.getRepos()
-            installedPlugins = storage.getInstalledPlugins()
-            watchlist = storage.getWatchlist()
-            history = storage.getHistory()
-            reloadEnabledProviders(loadHomeAfter = true)
-            loading = false
+            try {
+                val bootData = withContext(Dispatchers.IO) {
+                    BootSnapshot(
+                        settings = storage.getSettings(),
+                        repos = storage.getRepos(),
+                        installed = storage.getInstalledPlugins(),
+                        watchlist = storage.getWatchlist(),
+                        history = storage.getHistory(),
+                    )
+                }
+                appSettings = bootData.settings
+                repos = bootData.repos
+                installedPlugins = bootData.installed
+                watchlist = bootData.watchlist
+                history = bootData.history
+                reloadEnabledProviders(loadHomeAfter = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                errorMessage = rootCauseMessage(t, "Failed initializing extensions")
+            } finally {
+                loading = false
+            }
         }
+    }
+
+    private data class BootSnapshot(
+        val settings: AppSettings,
+        val repos: List<SavedRepo>,
+        val installed: List<InstalledPluginState>,
+        val watchlist: List<WatchlistEntry>,
+        val history: List<PlaybackHistoryEntry>,
+    )
+
+    private fun belongsToPlugin(providerId: String, internalName: String): Boolean {
+        return providerId == internalName || providerId.startsWith("$internalName:")
+    }
+
+    private fun rootCauseMessage(t: Throwable, fallback: String): String {
+        if (t is TimeoutCancellationException) {
+            return "Timed out ($fallback). Check network or try again."
+        }
+        var cur: Throwable = t
+        var depth = 0
+        while (depth < 6) {
+            val next = when (cur) {
+                is InvocationTargetException -> cur.targetException ?: cur.cause
+                is ExceptionInInitializerError -> cur.exception ?: cur.cause
+                else -> cur.cause
+            } ?: break
+            cur = next
+            depth++
+        }
+        val msg = cur.message?.trim().takeIf { !it.isNullOrBlank() }
+        return if (msg != null) msg else "${cur.javaClass.simpleName}: $fallback"
     }
 
     fun selectTab(tab: MainTab) {
@@ -585,18 +638,26 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
             addingRepo = true
             errorMessage = null
             statusMessage = null
-            runCatching { ExtensionRepoManager.fetchRepo(rawUrl) }
-                .onSuccess { repo ->
-                    val next = listOf(repo) + repos.filter { it.url != repo.url }
-                    repos = next
+            try {
+                val repo = withTimeout(30_000L) {
+                    ExtensionRepoManager.fetchRepo(rawUrl)
+                }
+                val next = listOf(repo) + repos.filter { it.url != repo.url }
+                repos = next
+                withContext(Dispatchers.IO) {
                     storage.saveRepos(next)
-                    statusMessage = "Added ${repo.name} (${repo.plugins.size} plugins available)"
-                    currentTab = MainTab.EXTENSIONS
                 }
-                .onFailure { err ->
-                    errorMessage = err.message ?: "Failed to load extension repository"
-                }
-            addingRepo = false
+                statusMessage = "Added ${repo.name} (${repo.plugins.size} plugins available)"
+                currentTab = MainTab.EXTENSIONS
+            } catch (e: TimeoutCancellationException) {
+                errorMessage = rootCauseMessage(e, "Failed to load extension repository")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Throwable) {
+                errorMessage = rootCauseMessage(err, "Failed to load extension repository")
+            } finally {
+                addingRepo = false
+            }
         }
     }
 
@@ -607,7 +668,9 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
     fun removeRepo(repoUrl: String) {
         val next = repos.filter { it.url != repoUrl }
         repos = next
-        storage.saveRepos(next)
+        viewModelScope.launch(Dispatchers.IO) {
+            storage.saveRepos(next)
+        }
     }
 
     fun installAndEnablePlugin(plugin: RepoPluginEntry, repoUrl: String) {
@@ -616,11 +679,13 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
             installingPluginId = plugin.internalName
             errorMessage = null
             statusMessage = null
-            runCatching {
+            try {
                 val localFile = if (plugin.isStremioAddon) {
                     null
                 } else {
-                    engine.downloadAndVerifyPlugin(plugin)
+                    withTimeout(45_000L) {
+                        engine.downloadAndVerifyPlugin(plugin)
+                    }
                 }
                 val newState = InstalledPluginState(
                     plugin = plugin,
@@ -632,58 +697,157 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 val updatedList = installedPlugins.filter { it.plugin.internalName != plugin.internalName } + newState
                 installedPlugins = updatedList
-                storage.saveInstalledPlugins(updatedList)
-                val loaded = engine.loadInstalledPlugin(newState)
-                storage.setActivePluginId(loaded.firstOrNull()?.id)
-            }
-                .onSuccess {
-                    homeCache.clear()
-                    reloadEnabledProviders(loadHomeAfter = true, focusInternalName = plugin.internalName)
-                    statusMessage = "Installed & enabled ${plugin.name}"
-                }
-                .onFailure { err ->
-                    val msg = err.message ?: "Failed to install ${plugin.name}"
-                    errorMessage = msg
-                    val updatedList = installedPlugins.map {
-                        if (it.plugin.internalName == plugin.internalName) it.copy(loadError = msg, enabled = false)
-                        else it
-                    }
-                    installedPlugins = updatedList
+                withContext(Dispatchers.IO) {
                     storage.saveInstalledPlugins(updatedList)
                 }
-            installingPluginId = null
+
+                val loaded = withTimeout(30_000L) {
+                    engine.loadInstalledPlugin(newState)
+                }
+
+                val merged = providers.filterNot { belongsToPlugin(it.id, plugin.internalName) } + loaded
+                providers = merged
+                homeCache.clear()
+
+                if (loaded.isNotEmpty()) {
+                    val focusIdx = merged.indexOfFirst { belongsToPlugin(it.id, plugin.internalName) }
+                        .takeIf { it >= 0 } ?: 0
+                    activeProviderIndex = focusIdx
+                    withContext(Dispatchers.IO) {
+                        storage.setActivePluginId(loaded.first().id)
+                    }
+                    loadHome(page = 1, forceRefresh = false)
+                    statusMessage = "Installed & enabled ${plugin.name}"
+                } else {
+                    statusMessage = "Installed & enabled ${plugin.name} (extractors loaded)"
+                }
+            } catch (e: TimeoutCancellationException) {
+                val msg = rootCauseMessage(e, "Failed to install ${plugin.name}")
+                errorMessage = msg
+                val updatedList = installedPlugins.map {
+                    if (it.plugin.internalName == plugin.internalName) {
+                        it.copy(loadError = msg, enabled = false)
+                    } else it
+                }
+                installedPlugins = updatedList
+                withContext(Dispatchers.IO) {
+                    storage.saveInstalledPlugins(updatedList)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Throwable) {
+                val msg = rootCauseMessage(err, "Failed to install ${plugin.name}")
+                errorMessage = msg
+                val updatedList = installedPlugins.map {
+                    if (it.plugin.internalName == plugin.internalName) {
+                        it.copy(loadError = msg, enabled = false)
+                    } else it
+                }
+                installedPlugins = updatedList
+                withContext(Dispatchers.IO) {
+                    storage.saveInstalledPlugins(updatedList)
+                }
+            } finally {
+                installingPluginId = null
+            }
         }
     }
 
     fun togglePluginEnabled(state: InstalledPluginState) {
+        if (installingPluginId != null) return
         viewModelScope.launch {
+            installingPluginId = state.plugin.internalName
             errorMessage = null
             val nextEnabled = !state.enabled
-            val updated = installedPlugins.map {
-                if (it.plugin.internalName == state.plugin.internalName) {
-                    it.copy(enabled = nextEnabled, loadError = null)
-                } else it
+            try {
+                if (!nextEnabled) {
+                    engine.unloadPlugin(state.plugin.internalName)
+                    val updated = installedPlugins.map {
+                        if (it.plugin.internalName == state.plugin.internalName) {
+                            it.copy(enabled = false, loadError = null)
+                        } else it
+                    }
+                    installedPlugins = updated
+                    withContext(Dispatchers.IO) {
+                        storage.saveInstalledPlugins(updated)
+                    }
+                    val remaining = providers.filterNot { belongsToPlugin(it.id, state.plugin.internalName) }
+                    providers = remaining
+                    activeProviderIndex = activeProviderIndex.coerceIn(0, (remaining.size - 1).coerceAtLeast(0))
+                    homeCache.clear()
+                    loadHome(page = 1, forceRefresh = false)
+                } else {
+                    val targetState = state.copy(enabled = true, loadError = null)
+                    val loaded = withTimeout(30_000L) {
+                        engine.loadInstalledPlugin(targetState)
+                    }
+                    val updated = installedPlugins.map {
+                        if (it.plugin.internalName == state.plugin.internalName) targetState else it
+                    }
+                    installedPlugins = updated
+                    withContext(Dispatchers.IO) {
+                        storage.saveInstalledPlugins(updated)
+                    }
+                    val merged = providers.filterNot { belongsToPlugin(it.id, state.plugin.internalName) } + loaded
+                    providers = merged
+                    homeCache.clear()
+                    if (loaded.isNotEmpty()) {
+                        activeProviderIndex = merged.indexOfFirst { belongsToPlugin(it.id, state.plugin.internalName) }
+                            .takeIf { it >= 0 } ?: 0
+                        withContext(Dispatchers.IO) {
+                            storage.setActivePluginId(loaded.first().id)
+                        }
+                        loadHome(page = 1, forceRefresh = false)
+                    }
+                    statusMessage = "Enabled ${state.plugin.name}"
+                }
+            } catch (e: TimeoutCancellationException) {
+                val msg = rootCauseMessage(e, "Failed loading ${state.plugin.name}")
+                errorMessage = msg
+                val updated = installedPlugins.map {
+                    if (it.plugin.internalName == state.plugin.internalName) {
+                        it.copy(enabled = false, loadError = msg)
+                    } else it
+                }
+                installedPlugins = updated
+                withContext(Dispatchers.IO) {
+                    storage.saveInstalledPlugins(updated)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Throwable) {
+                val msg = rootCauseMessage(err, "Failed loading ${state.plugin.name}")
+                errorMessage = msg
+                val updated = installedPlugins.map {
+                    if (it.plugin.internalName == state.plugin.internalName) {
+                        it.copy(enabled = false, loadError = msg)
+                    } else it
+                }
+                installedPlugins = updated
+                withContext(Dispatchers.IO) {
+                    storage.saveInstalledPlugins(updated)
+                }
+            } finally {
+                installingPluginId = null
             }
-            installedPlugins = updated
-            storage.saveInstalledPlugins(updated)
-            if (!nextEnabled) {
-                engine.unloadPlugin(state.plugin.internalName)
-            }
-            homeCache.clear()
-            reloadEnabledProviders(loadHomeAfter = true)
         }
     }
 
     fun uninstallPlugin(internalName: String) {
         viewModelScope.launch {
             errorMessage = null
-            engine.deletePluginFiles(internalName)
+            runCatching { engine.deletePluginFiles(internalName) }
             val updated = installedPlugins.filter { it.plugin.internalName != internalName }
             installedPlugins = updated
-            storage.saveInstalledPlugins(updated)
+            withContext(Dispatchers.IO) {
+                storage.saveInstalledPlugins(updated)
+            }
+            val remaining = providers.filterNot { belongsToPlugin(it.id, internalName) }
+            providers = remaining
+            activeProviderIndex = activeProviderIndex.coerceIn(0, (remaining.size - 1).coerceAtLeast(0))
             homeCache.clear()
             detailsCache.clear()
-            reloadEnabledProviders(loadHomeAfter = true)
+            loadHome(page = 1, forceRefresh = false)
             statusMessage = "Uninstalled $internalName"
         }
     }
@@ -697,25 +861,38 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
         for (idx in updatedStates.indices) {
             val st = updatedStates[idx]
             if (!st.enabled) continue
-            runCatching { engine.loadInstalledPlugin(st) }
-                .onSuccess { list ->
-                    loadedAll.addAll(list)
-                    if (st.loadError != null) {
-                        updatedStates[idx] = st.copy(loadError = null)
-                    }
+            try {
+                val list = withTimeout(25_000L) {
+                    engine.loadInstalledPlugin(st)
                 }
-                .onFailure { err ->
-                    updatedStates[idx] = st.copy(loadError = err.message ?: "Load failed", enabled = false)
+                loadedAll.addAll(list)
+                if (st.loadError != null) {
+                    updatedStates[idx] = st.copy(loadError = null)
                 }
+            } catch (e: TimeoutCancellationException) {
+                updatedStates[idx] = st.copy(
+                    loadError = rootCauseMessage(e, "Load failed"),
+                    enabled = false,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Throwable) {
+                updatedStates[idx] = st.copy(
+                    loadError = rootCauseMessage(err, "Load failed"),
+                    enabled = false,
+                )
+            }
         }
         installedPlugins = updatedStates
-        storage.saveInstalledPlugins(updatedStates)
+        withContext(Dispatchers.IO) {
+            storage.saveInstalledPlugins(updatedStates)
+        }
         providers = loadedAll
 
-        val savedId = storage.getActivePluginId()
+        val savedId = withContext(Dispatchers.IO) { storage.getActivePluginId() }
         activeProviderIndex = when {
             focusInternalName != null -> {
-                loadedAll.indexOfFirst { it.id == focusInternalName || it.id.startsWith("$focusInternalName:") }
+                loadedAll.indexOfFirst { belongsToPlugin(it.id, focusInternalName) }
                     .takeIf { it >= 0 } ?: 0
             }
             savedId != null -> {
@@ -733,7 +910,7 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
         var repaired = 0
         var blocked = 0
 
-        val safeRepos = repos.filter { SecurityGuard.isSafeUrl(it.url, requireHttps = true) }
+        val safeRepos = repos.filter { SecurityGuard.isSafeUrl(it.url, requireHttps = false) }
         blocked += (repos.size - safeRepos.size)
         if (safeRepos.size != repos.size) {
             repos = safeRepos
@@ -742,7 +919,7 @@ class SpidyViewModel(application: Application) : AndroidViewModel(application) {
 
         val healedInstalled = mutableListOf<InstalledPluginState>()
         for (st in installedPlugins) {
-            if (!SecurityGuard.isSafeUrl(st.plugin.url, requireHttps = true)) {
+            if (!SecurityGuard.isSafeUrl(st.plugin.url, requireHttps = false)) {
                 blocked++
                 continue
             }

@@ -1,5 +1,13 @@
 package com.example.provider
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -23,22 +31,26 @@ object ExtensionRepoManager {
         return clean
     }
 
-    suspend fun fetchRepo(rawUrl: String): SavedRepo {
+    suspend fun fetchRepo(rawUrl: String): SavedRepo = withContext(Dispatchers.IO) {
         val cleanUrl = normalizeRepoUrl(rawUrl)
-        if (!SecurityGuard.isSafeUrl(cleanUrl, requireHttps = true)) {
-            throw IllegalArgumentException("Security Shield blocked URL: valid HTTPS URL required.")
+        if (!SecurityGuard.isSafeUrl(cleanUrl, requireHttps = false)) {
+            throw IllegalArgumentException("Security Shield blocked URL: valid HTTP/HTTPS URL required.")
         }
-        val body = HttpHelper.getString(cleanUrl).trim()
+        val body = withTimeout(25_000L) {
+            HttpHelper.getString(cleanUrl).trim()
+        }
         if (body.isEmpty()) {
             throw IllegalStateException("Empty response from $cleanUrl")
         }
-        val parsed = JSONTokener(body).nextValue()
+        val parsed = runCatching { JSONTokener(body).nextValue() }.getOrElse { err ->
+            throw IllegalArgumentException("Invalid JSON response from $cleanUrl (${err.message ?: "parse error"})")
+        }
 
         // Case 1: Direct array of plugins (e.g. plugins.json)
         if (parsed is JSONArray) {
             val plugins = parsePluginArray(parsed, cleanUrl)
             val host = runCatching { URI(cleanUrl).host }.getOrNull() ?: "Extension Repo"
-            return SavedRepo(
+            return@withContext SavedRepo(
                 url = cleanUrl,
                 name = "Plugin List ($host)",
                 plugins = plugins,
@@ -52,24 +64,60 @@ object ExtensionRepoManager {
         // Case 2: CloudStream repo JSON with pluginLists (e.g. CNC.json)
         val pluginLists = parsed.optJSONArray("pluginLists")
         if (pluginLists != null && pluginLists.length() > 0) {
-            val collected = mutableListOf<RepoPluginEntry>()
-            for (i in 0 until pluginLists.length().coerceAtMost(10)) {
-                val listUrlRaw = pluginLists.optString(i).trim()
-                if (listUrlRaw.isBlank()) continue
-                val listUrl = resolveRelativeUrl(cleanUrl, listUrlRaw)
-                if (!SecurityGuard.isSafeUrl(listUrl, requireHttps = true)) continue
-                val listBody = HttpHelper.getString(listUrl).trim()
-                val listJson = JSONTokener(listBody).nextValue()
-                when (listJson) {
-                    is JSONArray -> collected.addAll(parsePluginArray(listJson, listUrl))
-                    is JSONObject -> {
-                        listJson.optJSONArray("plugins")?.let { arr ->
-                            collected.addAll(parsePluginArray(arr, listUrl))
+            val urls = (0 until pluginLists.length().coerceAtMost(30))
+                .mapNotNull { i ->
+                    val listUrlRaw = pluginLists.optString(i).trim()
+                    if (listUrlRaw.isBlank()) null
+                    else resolveRelativeUrl(cleanUrl, listUrlRaw)
+                }
+                .filter { SecurityGuard.isSafeUrl(it, requireHttps = false) }
+                .distinct()
+
+            var firstError: Throwable? = null
+            val listResults = coroutineScope {
+                urls.map { listUrl ->
+                    async {
+                        try {
+                            val listBody = withTimeout(15_000L) {
+                                HttpHelper.getString(listUrl).trim()
+                            }
+                            val items = if (listBody.isEmpty()) {
+                                emptyList()
+                            } else {
+                                val listJson = JSONTokener(listBody).nextValue()
+                                when (listJson) {
+                                    is JSONArray -> parsePluginArray(listJson, listUrl)
+                                    is JSONObject -> {
+                                        listJson.optJSONArray("plugins")?.let { arr ->
+                                            parsePluginArray(arr, listUrl)
+                                        } ?: emptyList()
+                                    }
+                                    else -> emptyList()
+                                }
+                            }
+                            Result.success(items)
+                        } catch (e: TimeoutCancellationException) {
+                            Result.failure(e)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            Result.failure(t)
                         }
                     }
-                }
+                }.awaitAll()
             }
-            return SavedRepo(
+
+            val collected = mutableListOf<RepoPluginEntry>()
+            for (res in listResults) {
+                res.onSuccess { collected.addAll(it) }
+                    .onFailure { if (firstError == null) firstError = it }
+            }
+
+            if (collected.isEmpty() && firstError != null) {
+                throw IllegalStateException("Failed loading plugin list: ${firstError?.message ?: "network error"}", firstError)
+            }
+
+            return@withContext SavedRepo(
                 url = cleanUrl,
                 name = SecurityGuard.sanitizeText(parsed.optString("name")).ifBlank { "CloudStream Repo" },
                 description = SecurityGuard.sanitizeText(parsed.optString("description")),
@@ -82,7 +130,7 @@ object ExtensionRepoManager {
         // Case 3: CloudStream repo JSON with inline plugins array
         val inlinePlugins = parsed.optJSONArray("plugins")
         if (inlinePlugins != null) {
-            return SavedRepo(
+            return@withContext SavedRepo(
                 url = cleanUrl,
                 name = SecurityGuard.sanitizeText(parsed.optString("name")).ifBlank { "Extension Repo" },
                 description = SecurityGuard.sanitizeText(parsed.optString("description")),
@@ -109,7 +157,7 @@ object ExtensionRepoManager {
                 tvTypes = listOf("Movie", "TvSeries"),
                 isStremioAddon = true,
             )
-            return SavedRepo(
+            return@withContext SavedRepo(
                 url = cleanUrl,
                 name = addonName,
                 description = entry.description,
@@ -129,13 +177,15 @@ object ExtensionRepoManager {
             val rawUrl = obj.optString("url").trim()
             if (rawUrl.isBlank()) continue
             val resolvedUrl = resolveRelativeUrl(sourceUrl, rawUrl)
-            if (!SecurityGuard.isSafeUrl(resolvedUrl, requireHttps = true)) continue
+            if (!SecurityGuard.isSafeUrl(resolvedUrl, requireHttps = false)) continue
 
             val rawName = SecurityGuard.sanitizeText(obj.optString("name"))
                 .ifBlank { SecurityGuard.sanitizeText(obj.optString("internalName")) }
                 .ifBlank { "Plugin ${i + 1}" }
             val internal = obj.optString("internalName").trim()
                 .ifBlank { rawName.lowercase().replace(Regex("[^a-z0-9]+"), "-") }
+            val iconRaw = obj.optString("iconUrl").trim()
+            val resolvedIcon = if (iconRaw.isNotEmpty()) resolveRelativeUrl(sourceUrl, iconRaw) else ""
 
             list.add(
                 RepoPluginEntry(
@@ -146,7 +196,7 @@ object ExtensionRepoManager {
                     apiVersion = obj.optInt("apiVersion", 1),
                     language = obj.optString("language").ifBlank { obj.optString("lang", "multi") },
                     description = SecurityGuard.sanitizeText(obj.optString("description")),
-                    iconUrl = obj.optString("iconUrl").takeIf { SecurityGuard.isSafeUrl(it) },
+                    iconUrl = resolvedIcon.takeIf { SecurityGuard.isSafeUrl(it) },
                     tvTypes = jsonArrayStrings(obj.optJSONArray("tvTypes")),
                     authors = jsonArrayStrings(obj.optJSONArray("authors")),
                     status = obj.optInt("status", 1),
@@ -159,6 +209,9 @@ object ExtensionRepoManager {
 
     private fun resolveRelativeUrl(baseUrl: String, target: String): String {
         val cleanTarget = target.trim().replace(" ", "%20")
+        if (cleanTarget.startsWith("//")) {
+            return "https:$cleanTarget"
+        }
         if (cleanTarget.startsWith("https://", true) || cleanTarget.startsWith("http://", true)) {
             return cleanTarget
         }

@@ -53,6 +53,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
@@ -153,6 +155,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as Media3MediaItem
@@ -161,6 +165,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -518,7 +523,7 @@ fun SpidyStreamAndroidApp(vm: SpidyViewModel = viewModel()) {
                             onOpenPlayUrl = { showDirectUrlDialog = true },
                         )
                     }
-                    if (vm.loading) {
+                    if (vm.loading || vm.addingRepo || vm.installingPluginId != null) {
                         LinearProgressIndicator(
                             color = palette.accentBright,
                             trackColor = palette.card,
@@ -1717,6 +1722,30 @@ private fun ExtensionsTabScreen(vm: SpidyViewModel) {
             }
         }
 
+        if (vm.installingPluginId != null) {
+            item {
+                Surface(color = palette.card, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, palette.divider)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            color = palette.accentBright,
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Text(
+                            text = "Installing ${vm.installingPluginId} in background...",
+                            color = palette.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+
         if (vm.errorMessage != null) {
             item {
                 Surface(color = palette.errorBg, shape = RoundedCornerShape(10.dp)) {
@@ -2391,6 +2420,7 @@ private fun formatAndroidClock(ms: Long): String {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun ExoPlayerScreen(
@@ -2421,7 +2451,28 @@ private fun ExoPlayerScreen(
     var showSleepDialog by remember { mutableStateOf(false) }
     var showStatsHud by remember { mutableStateOf(false) }
 
-    var isLandscape by remember { mutableStateOf(false) }
+    val previousOrientation = remember(activity) {
+        activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    DisposableEffect(activity) {
+        val act = activity
+        if (act != null) {
+            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            val controller = WindowCompat.getInsetsController(act.window, act.window.decorView)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (act != null) {
+                act.requestedOrientation = previousOrientation
+                val controller = WindowCompat.getInsetsController(act.window, act.window.decorView)
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    var isLandscape by remember { mutableStateOf(true) }
     var hudVisible by remember { mutableStateOf(true) }
     var hudInteractionTick by remember { mutableIntStateOf(0) }
     var locked by remember { mutableStateOf(false) }
@@ -2438,6 +2489,7 @@ private fun ExoPlayerScreen(
     var audioBoostPercent by remember { mutableIntStateOf(appSettings.audioBoostPercent) }
     var sleepRemainingSec by remember { mutableIntStateOf(0) }
     var tracksTick by remember { mutableIntStateOf(0) }
+    var videoSizeTick by remember { mutableIntStateOf(0) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
 
     var gestureFeedback by remember { mutableStateOf<String?>(null) }
@@ -2559,6 +2611,10 @@ private fun ExoPlayerScreen(
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 tracksTick++
             }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                videoSizeTick++
+            }
         }
         exoPlayer.addListener(listener)
         onDispose {
@@ -2566,7 +2622,6 @@ private fun ExoPlayerScreen(
             runCatching { loudnessEnhancer?.release() }
             exoPlayer.removeListener(listener)
             exoPlayer.release()
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             activity?.window?.let { win ->
                 win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 val lp = win.attributes
@@ -2801,12 +2856,14 @@ private fun ExoPlayerScreen(
                 }
             },
     ) {
+        val subtitleBottomPadding = if (!locked && playerError == null && (hudVisible || !isPlaying)) 0.22f else 0.08f
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     useController = false
                     resizeMode = resizeModeConst
                     keepScreenOn = (isPlaying || isBuffering) && playerError == null
+                    subtitleView?.setBottomPaddingFraction(subtitleBottomPadding)
                     player = exoPlayer
                 }
             },
@@ -2817,6 +2874,7 @@ private fun ExoPlayerScreen(
                 if (view.resizeMode != resizeModeConst) {
                     view.resizeMode = resizeModeConst
                 }
+                view.subtitleView?.setBottomPaddingFraction(subtitleBottomPadding)
                 val shouldKeepAwake = (isPlaying || isBuffering) && playerError == null
                 if (view.keepScreenOn != shouldKeepAwake) {
                     view.keepScreenOn = shouldKeepAwake
@@ -2952,308 +3010,278 @@ private fun ExoPlayerScreen(
             }
         }
 
-        // Minimal Monochrome Player HUD (Image 1 layout)
+        // Reference-Accurate Player HUD
         AnimatedVisibility(
             visible = !locked && playerError == null && (hudVisible || !isPlaying),
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
         ) {
+            val vFmt = remember(tracksTick, videoSizeTick, exoPlayer) { exoPlayer.videoFormat }
+            val aFmt = remember(tracksTick, videoSizeTick, exoPlayer) { exoPlayer.audioFormat }
+            val qualPrefix = currentLink.quality.takeIf { it.isNotBlank() && !it.equals("Unknown", true) } ?: "Auto"
+            val resDims = if (vFmt != null && vFmt.width > 0 && vFmt.height > 0) "${vFmt.width}x${vFmt.height}" else null
+            val topQualityLine = if (resDims != null) "$qualPrefix - $resDims" else qualPrefix
+            val vCodecLabel = when {
+                vFmt?.sampleMimeType?.contains("avc", true) == true || vFmt?.codecs?.startsWith("avc", true) == true -> "AVC"
+                vFmt?.sampleMimeType?.contains("hevc", true) == true || vFmt?.codecs?.startsWith("hev", true) == true || vFmt?.codecs?.startsWith("hvc", true) == true -> "HEVC"
+                vFmt?.sampleMimeType?.contains("vp9", true) == true -> "VP9"
+                vFmt?.sampleMimeType?.contains("av01", true) == true -> "AV1"
+                !vFmt?.sampleMimeType.isNullOrBlank() -> vFmt!!.sampleMimeType!!.substringAfter("/").uppercase()
+                else -> "AVC"
+            }
+            val chLabel = when (aFmt?.channelCount ?: 2) {
+                1 -> "Mono"
+                2 -> "Stereo"
+                6 -> "5.1"
+                8 -> "7.1"
+                else -> "${aFmt?.channelCount ?: 2}ch"
+            }
+            val aCodecLabel = when {
+                aFmt?.sampleMimeType?.contains("aac", true) == true || aFmt?.sampleMimeType?.contains("mp4a", true) == true -> "AAC"
+                aFmt?.sampleMimeType?.contains("eac3", true) == true -> "EAC3"
+                aFmt?.sampleMimeType?.contains("ac3", true) == true -> "AC3"
+                aFmt?.sampleMimeType?.contains("opus", true) == true -> "OPUS"
+                !aFmt?.sampleMimeType.isNullOrBlank() -> aFmt!!.sampleMimeType!!.substringAfter("/").uppercase()
+                else -> "AAC"
+            }
+            val topCodecLine = "$vCodecLabel • $chLabel • $aCodecLabel"
+
             Box(modifier = Modifier.fillMaxSize()) {
-                // Top Bar
-                Row(
+                // Top Bar: Back arrow on left, Quality/Codec/Title stacked top-center
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
-                            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.80f), Color.Transparent))
+                            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent))
                         )
-                        .padding(horizontal = 8.dp, vertical = 14.dp)
+                        .padding(horizontal = 12.dp, vertical = 14.dp)
                         .align(Alignment.TopCenter),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
-                    }
                     IconButton(
-                        onClick = {
-                            hudInteractionTick++
-                            showServerDialog = true
-                        }
-                    ) {
-                        Icon(Icons.Default.Dns, contentDescription = "Servers", tint = Color.White, modifier = Modifier.size(20.dp))
-                    }
-                    Text(
-                        text = if (sleepRemainingSec > 0) "$title · ${formatAndroidClock(sleepRemainingSec * 1000L)}" else title,
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    )
-                    IconButton(
-                        onClick = {
-                            hudInteractionTick++
-                            onOpenExternal(currentLink.url)
-                        }
-                    ) {
-                        Icon(Icons.Default.OpenInNew, contentDescription = "Open in MX Player", tint = Color.White, modifier = Modifier.size(20.dp))
-                    }
-                    IconButton(
-                        onClick = {
-                            isMuted = !isMuted
-                            hudInteractionTick++
-                        }
+                        onClick = onClose,
+                        modifier = Modifier.align(Alignment.CenterStart),
                     ) {
                         Icon(
-                            imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                            contentDescription = if (isMuted) "Unmute" else "Mute",
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(26.dp),
                         )
                     }
-                    IconButton(
-                        onClick = {
-                            isLandscape = !isLandscape
-                            activity?.requestedOrientation = if (isLandscape) {
-                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            } else {
-                                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                            }
-                            hudInteractionTick++
-                        }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 56.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Icon(
-                            imageVector = if (isLandscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                            contentDescription = "Rotate",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp),
+                        Text(
+                            text = topQualityLine,
+                            color = Color.White.copy(alpha = 0.90f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = topCodecLine,
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = title,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
 
-                // Bottom Overlay: right tool strip + crisp white seekbar + centered translucent dock
+                // Center Playback Controls: Replay 10s, Play/Pause, Forward 10s
+                Row(
+                    modifier = Modifier.align(Alignment.Center),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(84.dp),
+                ) {
+                    IconButton(
+                        onClick = { seekByDelta(-appSettings.seekIncrementSec) },
+                        modifier = Modifier.size(56.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Replay10,
+                            contentDescription = "Rewind 10s",
+                            tint = Color.White,
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+
+                    if (!isBuffering) {
+                        IconButton(
+                            onClick = {
+                                hudInteractionTick++
+                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            },
+                            modifier = Modifier.size(64.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = Color.White,
+                                modifier = Modifier.size(54.dp),
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.size(64.dp))
+                    }
+
+                    IconButton(
+                        onClick = { seekByDelta(appSettings.seekIncrementSec) },
+                        modifier = Modifier.size(56.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Forward10,
+                            contentDescription = "Forward 10s",
+                            tint = Color.White,
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                }
+
+                // Bottom Overlay: Timestamp + Blue-thumb Seek Bar, then Lock / Resize / Sync subs / Source / Tracks
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
                         .background(
-                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f)))
+                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f)))
                         )
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    // Right-aligned minimal tool icons
+                    val displayedPos = if (isScrubbing) scrubPositionMs else positionMs
+                    val maxSlider = durationMs.coerceAtLeast(1L).toFloat()
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(
+                        Text(
+                            text = formatAndroidClock(displayedPos),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Slider(
+                            value = displayedPos.toFloat().coerceIn(0f, maxSlider),
+                            onValueChange = { v ->
+                                isScrubbing = true
+                                scrubPositionMs = v.toLong()
+                                hudInteractionTick++
+                            },
+                            onValueChangeFinished = {
+                                exoPlayer.seekTo(scrubPositionMs)
+                                positionMs = scrubPositionMs
+                                isScrubbing = false
+                                hudInteractionTick++
+                            },
+                            valueRange = 0f..maxSlider,
+                            thumb = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .background(Color(0xFF4C6EF5), CircleShape),
+                                )
+                            },
+                            track = { sliderState ->
+                                val fraction = if (sliderState.valueRange.endInclusive > sliderState.valueRange.start) {
+                                    ((sliderState.value - sliderState.valueRange.start) /
+                                        (sliderState.valueRange.endInclusive - sliderState.valueRange.start)).coerceIn(0f, 1f)
+                                } else 0f
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.30f)),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(fraction)
+                                            .height(3.dp)
+                                            .background(Color(0xFF4C6EF5), CircleShape),
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 10.dp)
+                                .height(26.dp),
+                        )
+                        Text(
+                            text = formatAndroidClock(durationMs),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PlayerBottomAction(
+                            icon = Icons.Default.LockOpen,
+                            label = "Lock",
+                            onClick = {
+                                locked = true
+                                hudVisible = true
+                            },
+                        )
+                        PlayerBottomAction(
+                            icon = Icons.Default.AspectRatio,
+                            label = "Resize",
                             onClick = {
                                 hudInteractionTick++
-                                showAudioDialog = true
+                                resizeModeIndex = (resizeModeIndex + 1) % 3
+                                val nextLabel = when (resizeModeIndex) {
+                                    1 -> "Zoom"
+                                    2 -> "Fill"
+                                    else -> "Fit"
+                                }
+                                gestureFeedback = "Resize: $nextLabel"
                             },
-                            modifier = Modifier.size(38.dp),
-                        ) {
-                            Icon(Icons.Default.Audiotrack, contentDescription = "Audio Tracks", tint = Color.White, modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(
+                        )
+                        PlayerBottomAction(
+                            icon = Icons.Default.Subtitles,
+                            label = "Sync subs",
                             onClick = {
                                 hudInteractionTick++
                                 showSubtitleDialog = true
                             },
-                            modifier = Modifier.size(38.dp),
-                        ) {
-                            Icon(Icons.Default.Subtitles, contentDescription = "Subtitles", tint = Color.White, modifier = Modifier.size(20.dp))
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            IconButton(
-                                onClick = {
-                                    hudInteractionTick++
-                                    runCatching {
-                                        activity?.enterPictureInPictureMode(PictureInPictureParams.Builder().build())
-                                    }
-                                },
-                                modifier = Modifier.size(38.dp),
-                            ) {
-                                Icon(Icons.Default.PictureInPictureAlt, contentDescription = "PiP", tint = Color.White, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        IconButton(
+                        )
+                        PlayerBottomAction(
+                            icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                            label = "Source",
                             onClick = {
                                 hudInteractionTick++
-                                showSpeedDialog = true
+                                showServerDialog = true
                             },
-                            modifier = Modifier.size(38.dp),
-                        ) {
-                            Icon(Icons.Default.Speed, contentDescription = "Speed", tint = Color.White, modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(
+                        )
+                        PlayerBottomAction(
+                            icon = Icons.Default.Equalizer,
+                            label = "Tracks",
                             onClick = {
                                 hudInteractionTick++
-                                showSleepDialog = true
+                                showAudioDialog = true
                             },
-                            modifier = Modifier.size(38.dp),
-                        ) {
-                            Icon(Icons.Default.Timer, contentDescription = "Sleep Timer", tint = Color.White, modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                showStatsHud = !showStatsHud
-                                hudInteractionTick++
-                            },
-                            modifier = Modifier.size(38.dp),
-                        ) {
-                            Icon(
-                                Icons.Default.Info,
-                                contentDescription = "Stream Stats",
-                                tint = if (showStatsHud) Color.White else Color.White.copy(alpha = 0.72f),
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                    }
-
-                    // Full-width crisp white seek slider
-                    val displayedPos = if (isScrubbing) scrubPositionMs else positionMs
-                    val maxSlider = durationMs.coerceAtLeast(1L).toFloat()
-
-                    Slider(
-                        value = displayedPos.toFloat().coerceIn(0f, maxSlider),
-                        onValueChange = { v ->
-                            isScrubbing = true
-                            scrubPositionMs = v.toLong()
-                            hudInteractionTick++
-                        },
-                        onValueChangeFinished = {
-                            exoPlayer.seekTo(scrubPositionMs)
-                            positionMs = scrubPositionMs
-                            isScrubbing = false
-                            hudInteractionTick++
-                        },
-                        valueRange = 0f..maxSlider,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color.White,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.28f),
-                        ),
-                        modifier = Modifier.fillMaxWidth().height(26.dp),
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(formatAndroidClock(displayedPos), color = Color.White, fontSize = 11.sp)
-                        Text(formatAndroidClock(durationMs), color = Color.White, fontSize = 11.sp)
-                    }
-
-                    Spacer(Modifier.height(6.dp))
-
-                    // Centered translucent rounded dock pill matching Image 1
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Surface(
-                            color = Color(0xFF1C1C1C).copy(alpha = 0.88f),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        locked = true
-                                        hudVisible = true
-                                    },
-                                    modifier = Modifier.size(40.dp),
-                                ) {
-                                    Icon(Icons.Default.LockOpen, contentDescription = "Lock Controls", tint = Color.White, modifier = Modifier.size(20.dp))
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .width(1.dp)
-                                        .height(22.dp)
-                                        .background(Color.White.copy(alpha = 0.18f)),
-                                )
-
-                                IconButton(
-                                    onClick = { seekByDelta(-appSettings.seekIncrementSec) },
-                                    modifier = Modifier.size(42.dp),
-                                ) {
-                                    Icon(Icons.Default.Replay10, contentDescription = "Rewind 10s", tint = Color.White, modifier = Modifier.size(22.dp))
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        exoPlayer.seekTo(0L)
-                                        positionMs = 0L
-                                        hudInteractionTick++
-                                    },
-                                    modifier = Modifier.size(38.dp),
-                                ) {
-                                    Icon(Icons.Default.SkipPrevious, contentDescription = "Restart", tint = Color.White, modifier = Modifier.size(21.dp))
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        hudInteractionTick++
-                                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                                    },
-                                    modifier = Modifier.size(46.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                        contentDescription = if (isPlaying) "Pause" else "Play",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(30.dp),
-                                    )
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        if (hasNextEpisode) {
-                                            onNextEpisode()
-                                        } else {
-                                            seekByDelta(appSettings.seekIncrementSec)
-                                        }
-                                    },
-                                    modifier = Modifier.size(38.dp),
-                                ) {
-                                    Icon(Icons.Default.SkipNext, contentDescription = if (hasNextEpisode) "Next Episode" else "Skip Forward", tint = Color.White, modifier = Modifier.size(21.dp))
-                                }
-
-                                IconButton(
-                                    onClick = { seekByDelta(appSettings.seekIncrementSec) },
-                                    modifier = Modifier.size(42.dp),
-                                ) {
-                                    Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(22.dp))
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .width(1.dp)
-                                        .height(22.dp)
-                                        .background(Color.White.copy(alpha = 0.18f)),
-                                )
-
-                                IconButton(
-                                    onClick = {
-                                        hudInteractionTick++
-                                        resizeModeIndex = (resizeModeIndex + 1) % 3
-                                    },
-                                    modifier = Modifier.size(40.dp),
-                                ) {
-                                    Icon(Icons.Default.AspectRatio, contentDescription = "Aspect Ratio ($resizeLabel)", tint = Color.White, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                        }
+                        )
                     }
                 }
             }
@@ -3456,6 +3484,16 @@ private fun ExoPlayerScreen(
                     Text("Close", color = Color(0xFFA3A3A3))
                 }
             },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showServerDialog = false
+                        onOpenExternal(currentLink.url)
+                    }
+                ) {
+                    Text("Open MX", color = Color.White)
+                }
+            },
         )
     }
 
@@ -3586,6 +3624,25 @@ private fun ExoPlayerScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun PlayerBottomAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(20.dp))
+        Text(label, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 12.sp, maxLines = 1)
     }
 }
 

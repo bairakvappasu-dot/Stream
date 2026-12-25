@@ -1,10 +1,11 @@
 package com.example.provider
-import com.lagradost.cloudstream3.CommonActivity
+
 import android.content.Context
 import android.content.res.AssetManager
 import android.content.res.Resources
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.AnimeLoadResponse
+import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.Episode
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
@@ -13,17 +14,20 @@ import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.SearchResponse
-import com.lagradost.cloudstream3.TorrentLoadResponse
 import com.lagradost.cloudstream3.SubtitleFile
+import com.lagradost.cloudstream3.TorrentLoadResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.plugins.BasePlugin
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.utils.DrmExtractorLink
+import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
+import com.lagradost.cloudstream3.utils.extractorApis
 import com.lagradost.cloudstream3.utils.loadExtractor
 import dalvik.system.DexClassLoader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -32,8 +36,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.io.File
+import java.lang.reflect.InvocationTargetException
 import java.util.Collections
 import java.util.zip.ZipFile
 
@@ -46,9 +52,15 @@ class Cs3PluginEngine(context: Context) {
     private data class LoadedHandle(
         val pluginInstance: BasePlugin?,
         val apis: List<MainAPI>,
+        val extractors: List<ExtractorApi> = emptyList(),
     )
 
     private val loadedHandles = mutableMapOf<String, LoadedHandle>()
+
+    private fun optDirFor(internalName: String): File {
+        val safeName = internalName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return File(optBaseDir, safeName)
+    }
 
     fun localFileFor(internalName: String): File {
         val safeName = internalName.replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -56,12 +68,14 @@ class Cs3PluginEngine(context: Context) {
     }
 
     suspend fun downloadAndVerifyPlugin(entry: RepoPluginEntry): File = withContext(Dispatchers.IO) {
-        if (!SecurityGuard.isSafeUrl(entry.url, requireHttps = true)) {
+        if (!SecurityGuard.isSafeUrl(entry.url, requireHttps = false)) {
             throw IllegalArgumentException("Security Shield blocked unsafe plugin URL.")
         }
         val dest = localFileFor(entry.internalName)
         val tmp = File(pluginDir, "${dest.name}.tmp")
-        val bytes = HttpHelper.downloadBytes(entry.url)
+        val bytes = withTimeout(45_000L) {
+            HttpHelper.downloadBytes(entry.url)
+        }
         if (tmp.exists()) {
             tmp.setWritable(true)
             tmp.delete()
@@ -72,6 +86,11 @@ class Cs3PluginEngine(context: Context) {
         if (!valid) {
             tmp.delete()
             throw IllegalStateException("Security Shield blocked ${entry.name}: $msg")
+        }
+
+        val optDir = optDirFor(entry.internalName)
+        if (optDir.exists()) {
+            optDir.deleteRecursively()
         }
 
         if (dest.exists()) {
@@ -90,84 +109,194 @@ class Cs3PluginEngine(context: Context) {
     suspend fun loadInstalledPlugin(state: InstalledPluginState): List<Provider> = loadMutex.withLock {
         val entry = state.plugin
         if (entry.isStremioAddon) {
-            return@withLock listOf(loadStremioProvider(entry.internalName, entry.url))
-        }
-
-        unloadPluginLocked(entry.internalName)
-
-        val file = state.localPath?.let { File(it) }?.takeIf { it.exists() }
-            ?: localFileFor(entry.internalName).takeIf { it.exists() }
-            ?: downloadAndVerifyPlugin(entry)
-
-        val (valid, msg) = SecurityGuard.inspectCs3Archive(file)
-        if (!valid) {
-            throw IllegalStateException(msg)
-        }
-        // Always ensure read-only before DexClassLoader on Android 14+
-        if (file.canWrite()) {
-            file.setReadOnly()
-        }
-
-        val manifestJson = withContext(Dispatchers.IO) {
-            ZipFile(file).use { zip ->
-                val manifestEntry = zip.getEntry("manifest.json")
-                    ?: throw IllegalStateException("Missing manifest.json in ${entry.name}")
-                JSONObject(zip.getInputStream(manifestEntry).bufferedReader().readText())
+            return@withLock withContext(Dispatchers.IO) {
+                withTimeout(25_000L) {
+                    listOf(loadStremioProvider(entry.internalName, entry.url))
+                }
             }
         }
-        val pluginClassName = manifestJson.optString("pluginClassName").trim()
-        if (pluginClassName.isBlank()) {
-            throw IllegalStateException("Invalid manifest.json in ${entry.name}: missing pluginClassName")
-        }
-        val requiresResources = manifestJson.optBoolean("requiresResources", false)
 
-        val optDir = File(optBaseDir, entry.internalName.replace(Regex("[^A-Za-z0-9._-]"), "_")).apply {
-            mkdirs()
-        }
-        val classLoader = DexClassLoader(file.absolutePath, optDir.absolutePath, null, appContext.classLoader)
-        val clazz = classLoader.loadClass(pluginClassName)
-        val instance = clazz.getDeclaredConstructor().newInstance() as? BasePlugin
-            ?: throw IllegalStateException("$pluginClassName does not extend CloudStream BasePlugin")
+        withContext(Dispatchers.IO) {
+            val file = state.localPath?.let { File(it) }?.takeIf { it.exists() }
+                ?: localFileFor(entry.internalName).takeIf { it.exists() }
+                ?: downloadAndVerifyPlugin(entry)
 
-        instance.filename = file.absolutePath
-        if (requiresResources && instance is Plugin) {
-            val loadedRes = runCatching {
-                val assets = AssetManager::class.java.getDeclaredConstructor().newInstance()
-                val addAssetPath = AssetManager::class.java.getMethod("addAssetPath", String::class.java)
-                addAssetPath.invoke(assets, file.absolutePath)
-                @Suppress("DEPRECATION")
-                Resources(
-                    assets,
-                    appContext.resources.displayMetrics,
-                    appContext.resources.configuration,
-                )
-            }.getOrNull()
-            instance.resources = loadedRes ?: appContext.resources
-        }
+            withTimeout(30_000L) {
+                try {
+                    unloadPluginLocked(entry.internalName)
 
-        val beforeSnapshot = APIHolder.allProviders.withLock { it.toSet() }
-        if (instance is Plugin) {
-             instance.load(CommonActivity.activity ?: appContext)
-        } else {
-            instance.load()
-        }
-        val afterSnapshot = APIHolder.allProviders.withLock { it.toList() }
-        val newApis = afterSnapshot.filter { it !in beforeSnapshot }
+                    val (valid, msg) = SecurityGuard.inspectCs3Archive(file)
+                    if (!valid) {
+                        throw IllegalStateException(msg)
+                    }
+                    // Always ensure read-only before DexClassLoader on Android 14+
+                    if (file.canWrite()) {
+                        file.setReadOnly()
+                    }
 
-        loadedHandles[entry.internalName] = LoadedHandle(instance, newApis)
+                    val manifestJson = ZipFile(file).use { zip ->
+                        val manifestEntry = zip.getEntry("manifest.json")
+                            ?: throw IllegalStateException("Missing manifest.json in ${entry.name}")
+                        JSONObject(zip.getInputStream(manifestEntry).bufferedReader().readText())
+                    }
+                    val pluginClassName = manifestJson.optString("pluginClassName").trim()
+                    if (pluginClassName.isBlank()) {
+                        throw IllegalStateException("Invalid manifest.json in ${entry.name}: missing pluginClassName")
+                    }
+                    val requiresResources = manifestJson.optBoolean("requiresResources", false)
 
-        if (newApis.isEmpty()) {
-            throw IllegalStateException("${entry.name} loaded cleanly but registered 0 providers.")
-        }
+                    val optDir = optDirFor(entry.internalName).apply { mkdirs() }
 
-        return@withLock newApis.mapIndexed { idx, api ->
-            val uniqueId = if (newApis.size == 1) entry.internalName else "${entry.internalName}:$idx"
-            CloudStreamProviderAdapter(
-                id = uniqueId,
-                pluginEntry = entry,
-                api = api,
-            )
+                    // Capture BEFORE loadClass/newInstance so providers registered in <clinit> or init {} are caught
+                    val beforeApis = APIHolder.allProviders.withLock { it.toSet() }
+                    val beforeExtractors = extractorApis.withLock { it.toSet() }
+
+                    val classLoader = DexClassLoader(file.absolutePath, optDir.absolutePath, null, appContext.classLoader)
+                    val clazz = classLoader.loadClass(pluginClassName)
+                    val instance = instantiateBasePlugin(clazz, CommonActivity.activity ?: appContext)
+                        ?: throw IllegalStateException("$pluginClassName does not extend CloudStream BasePlugin")
+
+                    instance.filename = file.absolutePath
+                    if (requiresResources && instance is Plugin) {
+                        val loadedRes = runCatching {
+                            val assets = AssetManager::class.java.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+                            val addAssetPath = AssetManager::class.java.getMethod("addAssetPath", String::class.java)
+                            addAssetPath.invoke(assets, file.absolutePath)
+                            @Suppress("DEPRECATION")
+                            Resources(
+                                assets,
+                                appContext.resources.displayMetrics,
+                                appContext.resources.configuration,
+                            )
+                        }.getOrNull()
+                        instance.resources = loadedRes ?: appContext.resources
+                    }
+
+                    invokePluginLoad(instance)
+
+                    var newApis = APIHolder.allProviders.withLock { list ->
+                        list.filter { it !in beforeApis || it.sourcePlugin == file.absolutePath }
+                    }.distinct()
+                    var newExtractors = extractorApis.withLock { list ->
+                        list.filter { it !in beforeExtractors || it.sourcePlugin == file.absolutePath }
+                    }.distinct()
+
+                    if (newApis.isEmpty() && newExtractors.isEmpty()) {
+                        delay(120)
+                        newApis = APIHolder.allProviders.withLock { list ->
+                            list.filter { it !in beforeApis || it.sourcePlugin == file.absolutePath }
+                        }.distinct()
+                        newExtractors = extractorApis.withLock { list ->
+                            list.filter { it !in beforeExtractors || it.sourcePlugin == file.absolutePath }
+                        }.distinct()
+                    }
+
+                    if (newApis.isEmpty() && newExtractors.isEmpty()) {
+                        runCatching { instance.beforeUnload() }
+                        throw IllegalStateException("${entry.name} loaded cleanly but registered 0 providers.")
+                    }
+
+                    newApis.forEach { api -> runCatching { api.init() } }
+                    loadedHandles[entry.internalName] = LoadedHandle(instance, newApis, newExtractors)
+
+                    newApis.mapIndexed { idx, api ->
+                        val uniqueId = if (newApis.size == 1) entry.internalName else "${entry.internalName}:$idx"
+                        CloudStreamProviderAdapter(
+                            id = uniqueId,
+                            pluginEntry = entry,
+                            api = api,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    val unwrapped = unwrapThrowable(t)
+                    if (unwrapped === t) throw t
+                    throw IllegalStateException(
+                        "${unwrapped.javaClass.simpleName}: ${unwrapped.message ?: "Plugin load error"}",
+                        unwrapped,
+                    )
+                }
+            }
         }
+    }
+
+    private fun instantiateBasePlugin(clazz: Class<*>, ctx: Context): BasePlugin? {
+        val zeroArg = clazz.declaredConstructors.firstOrNull { it.parameterTypes.isEmpty() }
+        if (zeroArg != null) {
+            zeroArg.isAccessible = true
+            return zeroArg.newInstance() as? BasePlugin
+        }
+        val ctxArg = clazz.declaredConstructors.firstOrNull {
+            it.parameterTypes.size == 1 && Context::class.java.isAssignableFrom(it.parameterTypes[0])
+        }
+        if (ctxArg != null) {
+            ctxArg.isAccessible = true
+            return ctxArg.newInstance(ctx) as? BasePlugin
+        }
+        val fallback = clazz.getDeclaredConstructor()
+        fallback.isAccessible = true
+        return fallback.newInstance() as? BasePlugin
+    }
+
+    private suspend fun invokePluginLoad(instance: BasePlugin) {
+        val targetCtx = CommonActivity.activity ?: appContext
+        try {
+            if (instance is Plugin) {
+                instance.load(targetCtx)
+            } else {
+                instance.load()
+            }
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            val root = unwrapThrowable(t)
+            if (requiresMainThread(root)) {
+                withContext(Dispatchers.Main) {
+                    withTimeout(15_000L) {
+                        if (instance is Plugin) {
+                            instance.load(CommonActivity.activity ?: appContext)
+                        } else {
+                            instance.load()
+                        }
+                    }
+                }
+            } else {
+                throw root
+            }
+        }
+    }
+
+    private fun requiresMainThread(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            val name = cur.javaClass.simpleName
+            val msg = cur.message.orEmpty()
+            if (name.contains("CalledFromWrongThread", ignoreCase = true) ||
+                msg.contains("Looper.prepare", ignoreCase = true) ||
+                msg.contains("Can't create handler", ignoreCase = true) ||
+                msg.contains("main thread", ignoreCase = true) ||
+                msg.contains("WebView", ignoreCase = true)
+            ) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
+    }
+
+    private fun unwrapThrowable(t: Throwable): Throwable {
+        var cur: Throwable = t
+        var depth = 0
+        while (depth < 6) {
+            val next = when (cur) {
+                is InvocationTargetException -> cur.targetException ?: cur.cause
+                is ExceptionInInitializerError -> cur.exception ?: cur.cause
+                else -> null
+            } ?: break
+            cur = next
+            depth++
+        }
+        return cur
     }
 
     suspend fun unloadPlugin(internalName: String) = loadMutex.withLock {
@@ -182,7 +311,7 @@ class Cs3PluginEngine(context: Context) {
                 f.setWritable(true)
                 f.delete()
             }
-            val optDir = File(optBaseDir, internalName.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+            val optDir = optDirFor(internalName)
             if (optDir.exists()) optDir.deleteRecursively()
         }
     }
@@ -194,6 +323,13 @@ class Cs3PluginEngine(context: Context) {
             handle.apis.forEach { api ->
                 list.remove(api)
                 APIHolder.removePluginMapping(api)
+            }
+        }
+        if (handle.extractors.isNotEmpty()) {
+            extractorApis.withLock { list ->
+                handle.extractors.forEach { ext ->
+                    list.remove(ext)
+                }
             }
         }
     }
@@ -227,6 +363,12 @@ class CloudStreamProviderAdapter(
 
     override val baseUrl: String
         get() = api.mainUrl.takeIf { it.isNotBlank() && it != "NONE" } ?: pluginEntry.url
+
+    private fun normalizeProtoUrl(raw: String?): String? {
+        val clean = raw?.trim().orEmpty()
+        if (clean.isEmpty()) return null
+        return if (clean.startsWith("//")) "https:$clean" else clean
+    }
 
     override suspend fun homeSections(page: Int): List<HomeSection> = withContext(Dispatchers.IO) {
         val pages = api.mainPage.filter { it.data.isNotBlank() || api.hasMainPage }
@@ -271,6 +413,9 @@ class CloudStreamProviderAdapter(
         }
 
         if (responses.isEmpty() && firstFailure != null) {
+            if (firstFailure is NotImplementedError && !api.hasMainPage) {
+                return@withContext emptyList()
+            }
             throw firstFailure!!
         }
 
@@ -323,7 +468,7 @@ class CloudStreamProviderAdapter(
                             episode = 1,
                             title = "Play Movie · ${loaded.name}",
                             url = dataUrl,
-                            posterUrl = loaded.posterUrl,
+                            posterUrl = normalizeProtoUrl(loaded.posterUrl),
                         )
                     )
                 }
@@ -338,7 +483,7 @@ class CloudStreamProviderAdapter(
                             episode = 1,
                             title = "Watch Live · ${loaded.name}",
                             url = dataUrl,
-                            posterUrl = loaded.posterUrl,
+                            posterUrl = normalizeProtoUrl(loaded.posterUrl),
                         )
                     )
                 }
@@ -373,12 +518,14 @@ class CloudStreamProviderAdapter(
             }
         }
 
+        val safePoster = normalizeProtoUrl(loaded.posterUrl)
+        val safeBackdrop = normalizeProtoUrl(loaded.backgroundPosterUrl) ?: safePoster
         MediaDetails(
             title = loaded.name.ifBlank { "Untitled" },
             url = loaded.url,
             synopsis = loaded.plot.orEmpty(),
-            posterUrl = loaded.posterUrl,
-            backdropUrl = loaded.backgroundPosterUrl ?: loaded.posterUrl,
+            posterUrl = safePoster,
+            backdropUrl = safeBackdrop,
             year = loaded.year,
             rating = loaded.score?.toDouble(10),
             kind = loaded.type.name.lowercase(),
@@ -421,30 +568,31 @@ class CloudStreamProviderAdapter(
         }
 
         val mappedSubs = subtitles
-            .filter { it.url.startsWith("http", true) }
-            .distinctBy { it.url }
-            .map { sub ->
+            .mapNotNull { sub ->
+                val cleanSubUrl = normalizeProtoUrl(sub.url) ?: return@mapNotNull null
+                if (!cleanSubUrl.startsWith("http", true)) return@mapNotNull null
                 SubtitleItem(
                     lang = sub.lang.ifBlank { "Subtitle" },
-                    url = sub.url,
+                    url = cleanSubUrl,
                     headers = sub.headers.orEmpty(),
                 )
             }
+            .distinctBy { it.url }
 
         collected
             .sortedByDescending { it.quality }
-            .distinctBy { it.url }
-            .map { link ->
+            .mapNotNull { link ->
+                val cleanUrl = normalizeProtoUrl(link.url) ?: return@mapNotNull null
                 val qualStr = Qualities.getStringByInt(link.quality).ifBlank { "Auto" }
                 val streamType = when {
-                    link.type == ExtractorLinkType.M3U8 || link.url.contains(".m3u8", true) -> "hls"
-                    link.type == ExtractorLinkType.DASH || link.url.contains(".mpd", true) -> "dash"
+                    link.type == ExtractorLinkType.M3U8 || cleanUrl.contains(".m3u8", true) -> "hls"
+                    link.type == ExtractorLinkType.DASH || cleanUrl.contains(".mpd", true) -> "dash"
                     else -> "mp4"
                 }
                 val drm = link as? DrmExtractorLink
                 StreamLink(
                     name = link.name.ifBlank { link.source }.ifBlank { name },
-                    url = link.url,
+                    url = cleanUrl,
                     quality = qualStr,
                     type = streamType,
                     headers = link.getAllHeaders(),
@@ -455,16 +603,18 @@ class CloudStreamProviderAdapter(
                     drmLicenseUrl = drm?.licenseUrl,
                 )
             }
+            .distinctBy { it.url }
     }
 
     private fun toMediaItem(sr: SearchResponse): MediaItem {
         val badge = sr.quality?.name ?: sr.type?.name
+        val safePoster = normalizeProtoUrl(sr.posterUrl)
         return MediaItem(
             id = "$id:${sr.url}",
             title = sr.name,
             url = sr.url,
-            posterUrl = sr.posterUrl,
-            backdropUrl = sr.posterUrl,
+            posterUrl = safePoster,
+            backdropUrl = safePoster,
             year = when (sr) {
                 is com.lagradost.cloudstream3.MovieSearchResponse -> sr.year
                 is com.lagradost.cloudstream3.TvSeriesSearchResponse -> sr.year
