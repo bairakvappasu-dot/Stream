@@ -2,20 +2,26 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Hls from 'hls.js';
 import {
   ArrowLeft,
-  AudioLines,
   Check,
   ExternalLink,
   Gauge,
+  ListVideo,
   Loader2,
   Lock,
   Maximize,
   Minimize,
+  Monitor,
+  Music,
   Pause,
   PictureInPicture2,
   Play,
   RefreshCw,
-  Server,
-  SlidersHorizontal,
+  RotateCcw,
+  RotateCw,
+  Scan,
+  Settings,
+  SkipBack,
+  SkipForward,
   Subtitles,
   Sun,
   Unlock,
@@ -30,7 +36,7 @@ import {
 } from '@/lib/playerPrefs';
 import { formatClock } from '@/lib/playerPreferences';
 import { getProxyBase, isDirectMode, px, pxUrl } from '@/lib/proxy';
-import type { StreamLink, SubtitleTrack } from '@/lib/types';
+import type { MediaItem, StreamLink, SubtitleTrack } from '@/lib/types';
 
 export interface PlayerProps {
   src: string;
@@ -44,6 +50,11 @@ export interface PlayerProps {
   prefs?: PlayerPrefs;
   servers?: StreamLink[];
   activeServerIndex?: number;
+  episodes?: MediaItem[];
+  currentEpisodeUrl?: string;
+  onSelectEpisode?: (episode: MediaItem) => void;
+  onPrevEpisode?: () => void;
+  onNextEpisode?: () => void;
   onSelectServer?: (index: number) => void;
   onOpenExternalPicker?: () => void;
   onProgress?: (positionSec: number, durationSec: number) => void;
@@ -123,6 +134,11 @@ export const Player: React.FC<PlayerProps> = ({
   prefs: prefsProp,
   servers = [],
   activeServerIndex = 0,
+  episodes = [],
+  currentEpisodeUrl,
+  onSelectEpisode,
+  onPrevEpisode,
+  onNextEpisode,
   onSelectServer,
   onOpenExternalPicker,
   onProgress,
@@ -175,7 +191,7 @@ export const Player: React.FC<PlayerProps> = ({
 
   const [resumeOfferSec, setResumeOfferSec] = useState<number | null>(null);
   const [activeMenu, setActiveMenu] = useState<
-    null | 'speed' | 'quality' | 'audio' | 'subtitles' | 'servers'
+    null | 'speed' | 'quality' | 'audio' | 'subtitles' | 'servers' | 'episodes' | 'settings'
   >(null);
 
   const [qualities, setQualities] = useState<QualityOption[]>([]);
@@ -187,8 +203,6 @@ export const Player: React.FC<PlayerProps> = ({
   const [activeSubId, setActiveSubId] = useState<string>('off');
 
   const blobUrlsRef = useRef<string[]>([]);
-  const uploadedSubsRef = useRef<SubOption[]>([]);
-  uploadedSubsRef.current = uploadedSubs;
 
   useEffect(() => {
     setAspect(prefs.aspect);
@@ -579,6 +593,15 @@ export const Player: React.FC<PlayerProps> = ({
     [flashNotice, showControls]
   );
 
+  const cycleAspect = useCallback(() => {
+    setAspect((prev) => {
+      const idx = (ASPECT_CYCLE.indexOf(prev) + 1) % ASPECT_CYCLE.length;
+      const next = ASPECT_CYCLE[idx];
+      flashNotice(`Aspect: ${next}`);
+      return next;
+    });
+  }, [flashNotice]);
+
   const toggleFullscreen = useCallback(async () => {
     try {
       if (!document.fullscreenElement && stageRef.current?.requestFullscreen) {
@@ -913,17 +936,19 @@ export const Player: React.FC<PlayerProps> = ({
         : 'object-contain';
 
   const displayedTime = scrubValue !== null ? scrubValue : currentTime;
+  const progressPct =
+    duration > 0 ? Math.max(0, Math.min(100, (displayedTime / duration) * 100)) : 0;
 
   return (
     <div
       ref={stageRef}
       data-testid="spidy-player-stage"
-      className={`relative w-full overflow-hidden rounded-2xl border border-white/10 bg-black select-none shadow-2xl ${
-        isFullscreen ? 'h-screen rounded-none border-0' : 'aspect-video'
+      className={`relative w-full overflow-hidden bg-black select-none ${
+        isFullscreen ? 'h-screen w-screen' : 'h-[100dvh] lg:h-auto lg:aspect-video lg:max-h-[calc(100dvh-2rem)] lg:rounded-xl lg:border lg:border-white/10'
       }`}
     >
       {/* Dynamic subtitle size styling for <track> cues */}
-      <style>{`[data-testid="spidy-player-stage"] video::cue { font-size: ${prefs.subSize}px; line-height: 1.35; background: rgba(0,0,0,0.68); color: #ffffff; }`}</style>
+      <style>{`[data-testid="spidy-player-stage"] video::cue { font-size: ${prefs.subSize}px; line-height: 1.35; background: rgba(0,0,0,0.72); color: #FFFFFF; }`}</style>
 
       {/* Video Gesture Surface */}
       <div
@@ -987,23 +1012,21 @@ export const Player: React.FC<PlayerProps> = ({
           ))}
         </video>
 
-        {/* MX-Style Slim Edge Brightness / Volume Indicator */}
+        {/* Monochrome Slim Edge Brightness / Volume Indicator */}
         {gestureBar && (
           <div
-            className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2 rounded-2xl bg-black/75 px-2 py-3 backdrop-blur-md border border-white/10 ${
+            className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2 rounded-xl bg-black/80 px-2 py-3 backdrop-blur-sm border border-white/15 ${
               gestureBar.kind === 'brightness' ? 'left-4' : 'right-4'
             }`}
           >
             {gestureBar.kind === 'brightness' ? (
-              <Sun className="h-4 w-4 text-amber-300" />
+              <Sun className="h-4 w-4 text-white" />
             ) : (
-              <Volume2 className="h-4 w-4 text-[#60A5FA]" />
+              <Volume2 className="h-4 w-4 text-white" />
             )}
-            <div className="h-24 w-1.5 overflow-hidden rounded-full bg-white/20 flex flex-col justify-end">
+            <div className="h-24 w-1 overflow-hidden rounded-full bg-white/25 flex flex-col justify-end">
               <div
-                className={`w-full rounded-full transition-all duration-75 ${
-                  gestureBar.kind === 'brightness' ? 'bg-amber-300' : 'bg-[#3B82F6]'
-                }`}
+                className="w-full rounded-full bg-white transition-all duration-75"
                 style={{ height: `${Math.max(4, Math.min(100, gestureBar.pct))}%` }}
               />
             </div>
@@ -1013,73 +1036,71 @@ export const Player: React.FC<PlayerProps> = ({
           </div>
         )}
 
-        {/* 2x Long-Press Speed Badge */}
+        {/* Long-Press Speed Badge (Monochrome) */}
         {holdingBadge && (
           <div
             data-testid="player-hold-speed-badge"
-            className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 rounded-full border border-[#60A5FA]/50 bg-black/85 px-4 py-1.5 text-xs font-mono-tabular font-bold text-[#60A5FA] backdrop-blur-md"
+            className="pointer-events-none absolute top-12 left-1/2 -translate-x-1/2 rounded-lg border border-white/30 bg-black/85 px-3.5 py-1 text-xs font-mono-tabular font-bold text-white"
           >
-            {prefs.holdSpeed}x Speed
+            {prefs.holdSpeed}x
           </div>
         )}
 
-        {/* Gesture / Volume / Brightness / Seek Badge */}
+        {/* Gesture / Seek Notice */}
         {hudNotice && !holdingBadge && !gestureBar && (
-          <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-white/20 bg-black/80 px-4 py-2 text-sm font-mono-tabular font-bold text-white">
+          <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-white/20 bg-black/80 px-4 py-1.5 text-sm font-mono-tabular font-semibold text-white">
             {hudNotice}
           </div>
         )}
 
-        {/* Buffering Spinner */}
+        {/* Buffering Spinner (Pure White) */}
         {buffering && !fatalError && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div className="rounded-full bg-black/65 p-3 backdrop-blur-sm">
-              <Loader2 className="h-7 w-7 animate-spin text-[#60A5FA]" />
-            </div>
+            <Loader2 className="h-8 w-8 animate-spin text-white" />
           </div>
         )}
 
-        {/* Resume Prompt */}
+        {/* Resume Prompt (Pure B&W) */}
         {resumeOfferSec !== null && !fatalError && (
           <div
             onClick={(e) => e.stopPropagation()}
             data-testid="player-resume-prompt"
-            className="absolute top-14 left-1/2 z-30 -translate-x-1/2 flex items-center gap-2 rounded-2xl border border-[#22C55E]/50 bg-black/90 px-3.5 py-2 text-xs text-white shadow-xl backdrop-blur-md"
+            className="absolute top-14 left-1/2 z-30 -translate-x-1/2 flex items-center gap-2 rounded-xl border border-white/20 bg-[#111111]/95 px-3.5 py-2 text-xs text-white"
           >
-            <span className="font-medium whitespace-nowrap">
-              Resume {formatClock(resumeOfferSec)}
+            <span className="font-mono-tabular whitespace-nowrap">
+              {formatClock(resumeOfferSec)}
             </span>
             <button
               type="button"
               onClick={handleResumeAccept}
-              className="min-h-[32px] rounded-xl bg-[#16A34A] px-3 font-semibold text-white hover:bg-[#15803D] whitespace-nowrap"
+              className="min-h-[30px] rounded-lg bg-white px-3 font-semibold text-black hover:bg-neutral-200 whitespace-nowrap"
             >
               Resume
             </button>
             <button
               type="button"
               onClick={handleStartOver}
-              className="min-h-[32px] rounded-xl border border-white/20 px-3 font-semibold text-neutral-200 hover:bg-white/10 whitespace-nowrap"
+              className="min-h-[30px] rounded-lg border border-white/25 px-3 font-semibold text-white hover:bg-white/10 whitespace-nowrap"
             >
-              Start over
+              Restart
             </button>
           </div>
         )}
 
-        {/* Fatal Playback Error Overlay + Retry via Proxy */}
+        {/* Fatal Playback Error Overlay (Pure B&W) */}
         {fatalError && (
           <div
             onClick={(e) => e.stopPropagation()}
             data-testid="player-error-overlay"
-            className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-black/88 p-6 text-center backdrop-blur-sm"
+            className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-black/92 p-6 text-center"
           >
-            <p className="max-w-md text-sm font-semibold text-red-300">{fatalError}</p>
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <p className="max-w-md text-sm font-medium text-white">{fatalError}</p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
                 disabled={retryingProxy}
                 onClick={() => void handleRetryViaProxy()}
-                className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#16A34A] px-4 text-xs font-semibold text-white hover:bg-[#15803D] disabled:opacity-50"
+                className="min-h-[42px] inline-flex items-center gap-2 rounded-lg bg-white px-4 text-xs font-semibold text-black hover:bg-neutral-200 disabled:opacity-50"
               >
                 <RefreshCw className={`h-4 w-4 ${retryingProxy ? 'animate-spin' : ''}`} />
                 <span>{retryingProxy ? 'Retrying...' : 'Retry via proxy'}</span>
@@ -1088,7 +1109,7 @@ export const Player: React.FC<PlayerProps> = ({
                 <button
                   type="button"
                   onClick={onOpenExternalPicker}
-                  className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/20"
+                  className="min-h-[42px] inline-flex items-center gap-2 rounded-lg border border-white/25 bg-[#111111] px-4 text-xs font-semibold text-white hover:bg-white/10"
                 >
                   <ExternalLink className="h-4 w-4" />
                   <span>Open External Player</span>
@@ -1097,7 +1118,7 @@ export const Player: React.FC<PlayerProps> = ({
               <button
                 type="button"
                 onClick={onBack}
-                className="min-h-[44px] rounded-xl border border-white/20 px-4 text-xs font-semibold text-neutral-200 hover:bg-white/10"
+                className="min-h-[42px] rounded-lg border border-white/20 px-4 text-xs font-semibold text-neutral-300 hover:bg-white/10"
               >
                 Back
               </button>
@@ -1109,7 +1130,7 @@ export const Player: React.FC<PlayerProps> = ({
         {locked && controlsVisible && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute bottom-5 inset-x-0 z-20 flex justify-center"
+            className="absolute bottom-6 inset-x-0 z-20 flex justify-center"
           >
             <button
               type="button"
@@ -1117,27 +1138,27 @@ export const Player: React.FC<PlayerProps> = ({
                 setLocked(false);
                 showControls();
               }}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-full border border-[#22C55E]/50 bg-black/85 px-5 text-xs font-semibold text-white"
+              className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-white/25 bg-[#1C1C1C]/90 px-5 text-xs font-semibold text-white"
             >
-              <Unlock className="h-4 w-4 text-[#22C55E]" />
-              <span>Unlock Controls</span>
+              <Unlock className="h-4 w-4 text-white" />
+              <span>Unlock</span>
             </button>
           </div>
         )}
 
-        {/* Controls Overlay */}
-        {!locked && (
+        {/* Minimal Monochrome Controls Overlay matching Screenshot 1 */}
+        {!locked && !fatalError && (
           <div
             className={`absolute inset-0 z-20 flex flex-col justify-between transition-opacity duration-200 ${
               controlsVisible || !playing ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
           >
-            {/* Top Bar */}
+            {/* Top Bar: ← List  |  centered title  |  External · Mute · Fullscreen */}
             <div
               onClick={(e) => e.stopPropagation()}
-              className="flex items-center justify-between gap-2 bg-gradient-to-b from-black/85 via-black/40 to-transparent px-2.5 sm:px-4 pt-2 pb-2 sm:pt-3 sm:pb-6"
+              className="flex items-center justify-between gap-2 bg-gradient-to-b from-black/80 via-black/35 to-transparent px-3 pt-3 pb-6 pt-safe"
             >
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -1149,88 +1170,150 @@ export const Player: React.FC<PlayerProps> = ({
                     onBack();
                   }}
                   aria-label="Back"
-                  className="min-h-[32px] min-w-[32px] sm:min-h-[40px] sm:min-w-[40px] inline-flex items-center justify-center rounded-xl bg-black/60 border border-white/15 text-white hover:border-[#60A5FA] shrink-0"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10"
                 >
-                  <ArrowLeft className="h-4 w-4" />
+                  <ArrowLeft className="h-5 w-5" />
                 </button>
-                <div className="min-w-0">
-                  <p className="truncate text-xs sm:text-sm font-semibold text-white">{title}</p>
-                  <p className="truncate text-[10px] sm:text-[11px] font-mono-tabular text-[#60A5FA]">
-                    {subtitle || (useProxyMode ? 'Via Proxy' : 'HW / Direct')}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                {servers.length > 0 && onSelectServer && (
+                {(episodes.length > 1 || servers.length > 1) && (
                   <button
                     type="button"
-                    onClick={() => setActiveMenu((m) => (m === 'servers' ? null : 'servers'))}
-                    aria-label="Servers"
-                    className="min-h-[32px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-black/60 border border-white/15 px-2 sm:px-2.5 text-xs font-semibold text-white hover:border-[#60A5FA]"
+                    onClick={() =>
+                      setActiveMenu((m) => {
+                        const target = episodes.length > 1 ? 'episodes' : 'servers';
+                        return m === target ? null : target;
+                      })
+                    }
+                    aria-label="Playlist and servers"
+                    className="flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10"
                   >
-                    <Server className="h-3.5 w-3.5 text-[#60A5FA]" />
-                    <span className="hidden sm:inline">Servers ({servers.length})</span>
+                    <ListVideo className="h-5 w-5" />
                   </button>
                 )}
+              </div>
 
+              <div className="min-w-0 flex-1 px-2 text-center">
+                <p className="truncate text-xs font-medium tracking-wide text-white/95">
+                  {title}
+                </p>
+                {subtitle && (
+                  <p className="truncate text-[10px] font-mono-tabular text-white/55">
+                    {subtitle}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
                 {onOpenExternalPicker && (
                   <button
                     type="button"
                     onClick={onOpenExternalPicker}
-                    aria-label="Open in MX Player or external app"
-                    title="Open in MX Player / External"
-                    className="min-h-[32px] sm:min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-[#2563EB]/90 border border-[#60A5FA]/40 px-2 sm:px-2.5 text-[11px] font-semibold text-white hover:bg-[#1D4ED8]"
+                    aria-label="Open in MX Player or external player"
+                    title="External player"
+                    className="flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10"
                   >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">MX</span>
+                    <ExternalLink className="h-4 w-4" />
                   </button>
                 )}
-
                 <button
                   type="button"
                   onClick={() => {
-                    setLocked(true);
-                    setActiveMenu(null);
+                    setMuted((m) => {
+                      const next = !m;
+                      if (videoRef.current) videoRef.current.muted = next;
+                      return next;
+                    });
                   }}
-                  aria-label="Lock"
-                  title="Lock Screen"
-                  className="min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-xl bg-black/60 border border-white/15 text-white hover:border-[#60A5FA]"
+                  aria-label={muted ? 'Unmute' : 'Mute'}
+                  className="flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10"
                 >
-                  <Lock className="h-3.5 w-3.5" />
+                  {muted || volume === 0 ? (
+                    <VolumeX className="h-5 w-5" />
+                  ) : (
+                    <Volume2 className="h-5 w-5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleFullscreen()}
+                  aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                  className="flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10"
+                >
+                  {isFullscreen ? (
+                    <Minimize className="h-5 w-5" />
+                  ) : (
+                    <Maximize className="h-5 w-5" />
+                  )}
                 </button>
               </div>
             </div>
 
-            {/* Center Play/Pause Button */}
-            {!fatalError && !buffering && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="flex items-center justify-center"
-              >
-                <button
-                  type="button"
-                  onClick={togglePlayPause}
-                  aria-label={playing ? 'Pause' : 'Play'}
-                  className="flex h-12 w-12 sm:h-16 sm:w-16 items-center justify-center rounded-full bg-white/90 text-black hover:bg-white shadow-xl transition-transform active:scale-95"
-                >
-                  {playing ? (
-                    <Pause className="h-5 w-5 sm:h-7 sm:w-7 fill-current" />
-                  ) : (
-                    <Play className="h-5 w-5 sm:h-7 sm:w-7 fill-current ml-0.5" />
-                  )}
-                </button>
-              </div>
-            )}
-
-            {/* Bottom Progress & Toolbar */}
+            {/* Bottom Controls Cluster matching Screenshot 1 */}
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-gradient-to-t from-black/92 via-black/65 to-transparent px-2.5 sm:px-4 pt-2 pb-1.5 sm:pt-6 sm:pb-3 space-y-1 sm:space-y-2"
+              className="bg-gradient-to-t from-black/88 via-black/45 to-transparent px-4 pt-6 pb-3 pb-safe space-y-2.5"
             >
-              {/* Scrub Progress Bar */}
-              <div className="flex items-center gap-2 text-[11px] sm:text-xs font-mono-tabular text-neutral-200">
-                <span className="w-10 sm:w-11 text-right shrink-0">{formatClock(displayedTime)}</span>
+              {/* Right-aligned minimal tool icons: Audio, CC, Aspect, Speed, Settings */}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveMenu((m) => (m === 'audio' ? null : 'audio'))}
+                  aria-label="Audio tracks"
+                  className={`flex h-9 w-9 items-center justify-center rounded-lg text-white hover:bg-white/10 ${
+                    activeMenu === 'audio' ? 'bg-white/15' : ''
+                  }`}
+                >
+                  <Music className="h-[18px] w-[18px]" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveMenu((m) => (m === 'subtitles' ? null : 'subtitles'))}
+                  aria-label="Subtitles"
+                  className={`flex h-9 w-9 items-center justify-center rounded-lg text-white hover:bg-white/10 ${
+                    activeSubId !== 'off' || activeMenu === 'subtitles' ? 'bg-white/15' : ''
+                  }`}
+                >
+                  <Subtitles className="h-[18px] w-[18px]" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={cycleAspect}
+                  aria-label={`Aspect ratio: ${aspect}`}
+                  title={`Aspect: ${aspect}`}
+                  className="flex h-9 w-9 items-center justify-center rounded-lg text-white hover:bg-white/10"
+                >
+                  <Monitor className="h-[18px] w-[18px]" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveMenu((m) => (m === 'speed' ? null : 'speed'))}
+                  aria-label="Playback speed"
+                  title={`Speed: ${playbackRate}x`}
+                  className={`flex h-9 w-9 items-center justify-center rounded-lg text-white hover:bg-white/10 ${
+                    playbackRate !== 1 || activeMenu === 'speed' ? 'bg-white/15' : ''
+                  }`}
+                >
+                  <Gauge className="h-[18px] w-[18px]" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveMenu((m) => (m === 'settings' ? null : 'settings'))}
+                  aria-label="Player settings and servers"
+                  className={`flex h-9 w-9 items-center justify-center rounded-lg text-white hover:bg-white/10 ${
+                    activeMenu === 'settings' || activeMenu === 'quality' || activeMenu === 'servers'
+                      ? 'bg-white/15'
+                      : ''
+                  }`}
+                >
+                  <Settings className="h-[18px] w-[18px]" />
+                </button>
+              </div>
+
+              {/* Full-width Crisp White Seek Slider */}
+              <div className="space-y-1">
                 <input
                   type="range"
                   aria-label="Seek progress"
@@ -1248,145 +1331,101 @@ export const Player: React.FC<PlayerProps> = ({
                   }}
                   onMouseUp={() => setScrubValue(null)}
                   onTouchEnd={() => setScrubValue(null)}
-                  className="h-1.5 flex-1 cursor-pointer accent-[#3B82F6]"
+                  style={{
+                    background: `linear-gradient(to right, #FFFFFF ${progressPct}%, rgba(255,255,255,0.3) ${progressPct}%)`,
+                  }}
+                  className="bw-slider h-[3px] w-full rounded-full"
                 />
-                <span className="w-10 sm:w-11 shrink-0">{formatClock(duration)}</span>
+                <div className="flex items-center justify-between text-[11px] font-mono-tabular text-white/90">
+                  <span>{formatClock(displayedTime)}</span>
+                  <span>{formatClock(duration)}</span>
+                </div>
               </div>
 
-              {/* Action Buttons Row */}
-              <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-white overflow-x-auto no-scrollbar">
-                <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+              {/* Centered Translucent Dock Bar: Lock | ↺10 ⏮ ▶ ⏭ ↻10 | Scan */}
+              <div className="flex justify-center pt-0.5">
+                <div className="inline-flex items-center rounded-xl border border-white/10 bg-[#1C1C1C]/85 px-1 py-1 backdrop-blur-sm">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocked(true);
+                      setActiveMenu(null);
+                    }}
+                    aria-label="Lock controls"
+                    className="flex h-10 w-11 items-center justify-center rounded-lg text-white hover:bg-white/10"
+                  >
+                    <Lock className="h-[18px] w-[18px]" />
+                  </button>
+
+                  <span className="mx-0.5 h-6 w-px bg-white/15" aria-hidden="true" />
+
+                  <button
+                    type="button"
+                    onClick={() => seekBy(-prefs.seekSec)}
+                    aria-label={`Rewind ${prefs.seekSec} seconds`}
+                    className="relative flex h-10 w-11 items-center justify-center rounded-lg text-white hover:bg-white/10"
+                  >
+                    <RotateCcw className="h-[19px] w-[19px]" />
+                    <span className="absolute text-[7px] font-mono-tabular font-bold leading-none pt-0.5">
+                      {prefs.seekSec}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!onPrevEpisode}
+                    onClick={() => onPrevEpisode?.()}
+                    aria-label="Previous episode"
+                    className="flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10 disabled:opacity-35"
+                  >
+                    <SkipBack className="h-[18px] w-[18px]" />
+                  </button>
+
                   <button
                     type="button"
                     onClick={togglePlayPause}
-                    aria-label={playing ? 'Pause video' : 'Play video'}
-                    className="min-h-[30px] min-w-[30px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-lg hover:bg-white/10"
+                    aria-label={playing ? 'Pause' : 'Play'}
+                    className="flex h-10 w-12 items-center justify-center rounded-lg text-white hover:bg-white/10"
                   >
                     {playing ? (
-                      <Pause className="h-4 w-4" />
+                      <Pause className="h-6 w-6 fill-white text-white" />
                     ) : (
-                      <Play className="h-4 w-4 fill-current" />
+                      <Play className="h-6 w-6 fill-white text-white ml-0.5" />
                     )}
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => {
-                      setMuted((m) => {
-                        const next = !m;
-                        if (videoRef.current) videoRef.current.muted = next;
-                        return next;
-                      });
-                    }}
-                    aria-label={muted ? 'Unmute' : 'Mute'}
-                    className="min-h-[30px] min-w-[30px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-lg hover:bg-white/10"
+                    disabled={!onNextEpisode}
+                    onClick={() => onNextEpisode?.()}
+                    aria-label="Next episode"
+                    className="flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10 disabled:opacity-35"
                   >
-                    {muted || volume === 0 ? (
-                      <VolumeX className="h-4 w-4 text-red-400" />
-                    ) : (
-                      <Volume2 className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-                  {/* Speed */}
-                  <button
-                    type="button"
-                    onClick={() => setActiveMenu((m) => (m === 'speed' ? null : 'speed'))}
-                    aria-label="Playback speed"
-                    className="min-h-[30px] sm:min-h-[36px] inline-flex items-center gap-1 rounded-lg px-1.5 sm:px-2 font-mono-tabular font-semibold hover:bg-white/10 whitespace-nowrap"
-                  >
-                    <Gauge className="h-3.5 w-3.5 text-[#22C55E]" />
-                    <span>{playbackRate}x</span>
+                    <SkipForward className="h-[18px] w-[18px]" />
                   </button>
 
-                  {/* Quality */}
-                  {qualities.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveMenu((m) => (m === 'quality' ? null : 'quality'))}
-                      aria-label="Video quality"
-                      className="min-h-[30px] sm:min-h-[36px] inline-flex items-center gap-1 rounded-lg px-1.5 sm:px-2 font-semibold hover:bg-white/10 whitespace-nowrap"
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5 text-[#22C55E]" />
-                      <span>
-                        {selectedQuality < 0
-                          ? 'Auto'
-                          : qualities.find((q) => q.index === selectedQuality)?.label || 'Quality'}
-                      </span>
-                    </button>
-                  )}
-
-                  {/* Audio Tracks */}
-                  {audioTracks.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveMenu((m) => (m === 'audio' ? null : 'audio'))}
-                      aria-label="Audio tracks"
-                      className="min-h-[30px] sm:min-h-[36px] inline-flex items-center gap-1 rounded-lg px-1.5 sm:px-2 font-semibold hover:bg-white/10 whitespace-nowrap"
-                    >
-                      <AudioLines className="h-3.5 w-3.5 text-[#22C55E]" />
-                      <span className="hidden sm:inline">Audio</span>
-                    </button>
-                  )}
-
-                  {/* Subtitles */}
                   <button
                     type="button"
-                    onClick={() => setActiveMenu((m) => (m === 'subtitles' ? null : 'subtitles'))}
-                    aria-label="Subtitles"
-                    className="min-h-[30px] sm:min-h-[36px] inline-flex items-center gap-1 rounded-lg px-1.5 sm:px-2 font-semibold hover:bg-white/10 whitespace-nowrap"
+                    onClick={() => seekBy(prefs.seekSec)}
+                    aria-label={`Forward ${prefs.seekSec} seconds`}
+                    className="relative flex h-10 w-11 items-center justify-center rounded-lg text-white hover:bg-white/10"
                   >
-                    <Subtitles
-                      className={`h-3.5 w-3.5 ${
-                        activeSubId !== 'off' ? 'text-[#22C55E]' : 'text-neutral-300'
-                      }`}
-                    />
-                    <span className="hidden sm:inline">Subs</span>
+                    <RotateCw className="h-[19px] w-[19px]" />
+                    <span className="absolute text-[7px] font-mono-tabular font-bold leading-none pt-0.5">
+                      {prefs.seekSec}
+                    </span>
                   </button>
 
-                  {/* Aspect */}
+                  <span className="mx-0.5 h-6 w-px bg-white/15" aria-hidden="true" />
+
                   <button
                     type="button"
-                    onClick={() => {
-                      setAspect((prev) => {
-                        const idx = (ASPECT_CYCLE.indexOf(prev) + 1) % ASPECT_CYCLE.length;
-                        const next = ASPECT_CYCLE[idx];
-                        flashNotice(`Aspect: ${next}`);
-                        return next;
-                      });
-                    }}
-                    aria-label="Aspect ratio"
-                    className="min-h-[30px] sm:min-h-[36px] rounded-lg px-1.5 sm:px-2 font-semibold uppercase hover:bg-white/10 whitespace-nowrap"
+                    onClick={cycleAspect}
+                    aria-label={`Switch fit mode (${aspect})`}
+                    title={`Fit: ${aspect}`}
+                    className="flex h-10 w-11 items-center justify-center rounded-lg text-white hover:bg-white/10"
                   >
-                    {aspect}
-                  </button>
-
-                  {/* PiP */}
-                  {typeof document !== 'undefined' && document.pictureInPictureEnabled && (
-                    <button
-                      type="button"
-                      onClick={() => void togglePiP()}
-                      aria-label="Picture in Picture"
-                      className="min-h-[30px] min-w-[30px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-lg hover:bg-white/10"
-                    >
-                      <PictureInPicture2 className="h-4 w-4" />
-                    </button>
-                  )}
-
-                  {/* Fullscreen */}
-                  <button
-                    type="button"
-                    onClick={() => void toggleFullscreen()}
-                    aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-                    className="min-h-[30px] min-w-[30px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-lg hover:bg-white/10"
-                  >
-                    {isFullscreen ? (
-                      <Minimize className="h-4 w-4" />
-                    ) : (
-                      <Maximize className="h-4 w-4" />
-                    )}
+                    <Scan className="h-[18px] w-[18px]" />
                   </button>
                 </div>
               </div>
@@ -1394,11 +1433,11 @@ export const Player: React.FC<PlayerProps> = ({
           </div>
         )}
 
-        {/* Popover Selector Sheets inside Player */}
+        {/* Popover Selector Sheets inside Player (Strict Monochrome) */}
         {activeMenu && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute right-3 bottom-14 sm:bottom-20 z-30 w-64 max-h-40 sm:max-h-64 overflow-y-auto rounded-2xl border border-white/15 bg-[#121816]/95 p-2 text-xs text-white shadow-2xl backdrop-blur-md space-y-1"
+            className="absolute right-4 bottom-32 z-30 w-64 max-h-60 overflow-y-auto rounded-xl border border-white/15 bg-[#0A0A0A]/96 p-2 text-xs text-white space-y-1"
           >
             {activeMenu === 'speed' &&
               SPEED_OPTIONS.map((spd) => (
@@ -1410,12 +1449,78 @@ export const Player: React.FC<PlayerProps> = ({
                     if (videoRef.current) videoRef.current.playbackRate = spd;
                     setActiveMenu(null);
                   }}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 hover:bg-white/10"
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-white/10"
                 >
                   <span className="font-mono-tabular">{spd}x</span>
-                  {playbackRate === spd && <Check className="h-3.5 w-3.5 text-[#22C55E]" />}
+                  {playbackRate === spd && <Check className="h-3.5 w-3.5 text-white" />}
                 </button>
               ))}
+
+            {activeMenu === 'settings' && (
+              <>
+                {qualities.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveMenu('quality')}
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-white/10"
+                  >
+                    <span>Quality</span>
+                    <span className="font-mono-tabular text-neutral-400">
+                      {selectedQuality < 0
+                        ? 'Auto'
+                        : qualities.find((q) => q.index === selectedQuality)?.label || 'Auto'}
+                    </span>
+                  </button>
+                )}
+                {servers.length > 0 && onSelectServer && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveMenu('servers')}
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-white/10"
+                  >
+                    <span>Servers</span>
+                    <span className="font-mono-tabular text-neutral-400">
+                      {activeServerIndex + 1} / {servers.length}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    cycleAspect();
+                    setActiveMenu(null);
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-white/10"
+                >
+                  <span>Aspect Ratio</span>
+                  <span className="uppercase text-neutral-400">{aspect}</span>
+                </button>
+                {typeof document !== 'undefined' && document.pictureInPictureEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void togglePiP();
+                      setActiveMenu(null);
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-white/10"
+                  >
+                    <span>Picture-in-Picture</span>
+                    <PictureInPicture2 className="h-3.5 w-3.5 text-neutral-400" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleRetryViaProxy();
+                    setActiveMenu(null);
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-white/10"
+                >
+                  <span>{useProxyMode ? 'Proxy Mode Active' : 'Retry via Proxy'}</span>
+                  <RefreshCw className="h-3.5 w-3.5 text-neutral-400" />
+                </button>
+              </>
+            )}
 
             {activeMenu === 'quality' && (
               <>
@@ -1426,10 +1531,10 @@ export const Player: React.FC<PlayerProps> = ({
                     setSelectedQuality(-1);
                     setActiveMenu(null);
                   }}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 hover:bg-white/10"
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-white/10"
                 >
                   <span>Auto</span>
-                  {selectedQuality === -1 && <Check className="h-3.5 w-3.5 text-[#22C55E]" />}
+                  {selectedQuality === -1 && <Check className="h-3.5 w-3.5 text-white" />}
                 </button>
                 {qualities.map((q) => (
                   <button
@@ -1440,49 +1545,51 @@ export const Player: React.FC<PlayerProps> = ({
                       setSelectedQuality(q.index);
                       setActiveMenu(null);
                     }}
-                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 hover:bg-white/10"
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-white/10"
                   >
                     <span>{q.label}</span>
-                    {selectedQuality === q.index && (
-                      <Check className="h-3.5 w-3.5 text-[#22C55E]" />
-                    )}
+                    {selectedQuality === q.index && <Check className="h-3.5 w-3.5 text-white" />}
                   </button>
                 ))}
               </>
             )}
 
             {activeMenu === 'audio' &&
-              audioTracks.map((tr) => (
-                <button
-                  key={`${tr.kind}-${tr.index}`}
-                  type="button"
-                  onClick={() => {
-                    if (tr.kind === 'hls' && hlsRef.current) {
-                      hlsRef.current.audioTrack = tr.index;
-                    } else if (tr.kind === 'native' && videoRef.current) {
-                      const nativeList = (
-                        videoRef.current as HTMLVideoElement & {
-                          audioTracks?: ArrayLike<{ enabled: boolean }>;
-                        }
-                      ).audioTracks;
-                      if (nativeList) {
-                        for (let i = 0; i < nativeList.length; i++) {
-                          nativeList[i].enabled = i === tr.index;
+              (audioTracks.length === 0 ? (
+                <p className="px-3 py-2 text-neutral-400">Default audio track only</p>
+              ) : (
+                audioTracks.map((tr) => (
+                  <button
+                    key={`${tr.kind}-${tr.index}`}
+                    type="button"
+                    onClick={() => {
+                      if (tr.kind === 'hls' && hlsRef.current) {
+                        hlsRef.current.audioTrack = tr.index;
+                      } else if (tr.kind === 'native' && videoRef.current) {
+                        const nativeList = (
+                          videoRef.current as HTMLVideoElement & {
+                            audioTracks?: ArrayLike<{ enabled: boolean }>;
+                          }
+                        ).audioTracks;
+                        if (nativeList) {
+                          for (let i = 0; i < nativeList.length; i++) {
+                            nativeList[i].enabled = i === tr.index;
+                          }
                         }
                       }
-                    }
-                    setSelectedAudioIndex(tr.index);
-                    setActiveMenu(null);
-                  }}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 hover:bg-white/10"
-                >
-                  <span className="truncate">
-                    {tr.label} ({tr.lang})
-                  </span>
-                  {selectedAudioIndex === tr.index && (
-                    <Check className="h-3.5 w-3.5 text-[#22C55E]" />
-                  )}
-                </button>
+                      setSelectedAudioIndex(tr.index);
+                      setActiveMenu(null);
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-white/10"
+                  >
+                    <span className="truncate">
+                      {tr.label} ({tr.lang})
+                    </span>
+                    {selectedAudioIndex === tr.index && (
+                      <Check className="h-3.5 w-3.5 text-white" />
+                    )}
+                  </button>
+                ))
               ))}
 
             {activeMenu === 'subtitles' && (
@@ -1493,10 +1600,10 @@ export const Player: React.FC<PlayerProps> = ({
                     setActiveSubId('off');
                     setActiveMenu(null);
                   }}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 hover:bg-white/10"
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-white/10"
                 >
                   <span>Off</span>
-                  {activeSubId === 'off' && <Check className="h-3.5 w-3.5 text-[#22C55E]" />}
+                  {activeSubId === 'off' && <Check className="h-3.5 w-3.5 text-white" />}
                 </button>
                 {allSubOptions.map((sub) => (
                   <button
@@ -1506,18 +1613,16 @@ export const Player: React.FC<PlayerProps> = ({
                       setActiveSubId(sub.id);
                       setActiveMenu(null);
                     }}
-                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 hover:bg-white/10"
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-white/10"
                   >
                     <span className="truncate">{sub.label}</span>
-                    {activeSubId === sub.id && (
-                      <Check className="h-3.5 w-3.5 text-[#22C55E]" />
-                    )}
+                    {activeSubId === sub.id && <Check className="h-3.5 w-3.5 text-white" />}
                   </button>
                 ))}
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex w-full items-center gap-2 rounded-xl border border-dashed border-[#22C55E]/40 px-3 py-2 text-[#22C55E] hover:bg-[#16A34A]/15"
+                  className="flex w-full items-center gap-2 rounded-lg border border-dashed border-white/30 px-3 py-2 text-white hover:bg-white/10"
                 >
                   <Upload className="h-3.5 w-3.5" />
                   <span>Load .srt / .vtt file</span>
@@ -1535,15 +1640,30 @@ export const Player: React.FC<PlayerProps> = ({
                     onSelectServer(idx);
                     setActiveMenu(null);
                   }}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 hover:bg-white/10"
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-white/10"
                 >
                   <span className="truncate">
                     {srv.name || srv.source || `Server ${idx + 1}`}{' '}
                     {srv.quality ? `(${srv.quality})` : ''}
                   </span>
-                  {idx === activeServerIndex && (
-                    <Check className="h-3.5 w-3.5 text-[#22C55E]" />
-                  )}
+                  {idx === activeServerIndex && <Check className="h-3.5 w-3.5 text-white" />}
+                </button>
+              ))}
+
+            {activeMenu === 'episodes' &&
+              onSelectEpisode &&
+              episodes.map((ep) => (
+                <button
+                  key={ep.url}
+                  type="button"
+                  onClick={() => {
+                    onSelectEpisode(ep);
+                    setActiveMenu(null);
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-white/10"
+                >
+                  <span className="truncate">{ep.title}</span>
+                  {ep.url === currentEpisodeUrl && <Check className="h-3.5 w-3.5 text-white" />}
                 </button>
               ))}
           </div>

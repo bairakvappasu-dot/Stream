@@ -396,15 +396,15 @@ export const SettingsPage: React.FC<{
       {/* Header & Section Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="text-xl font-bold tracking-tight text-black dark:text-white">
             Settings &amp; Diagnostics
           </h1>
-          <p className="text-xs text-slate-500 dark:text-neutral-400">
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">
             Player engine preferences, external Android launchers, plugin health, proxy overrides, and diagnostics.
           </p>
         </div>
         {settingsSavedNotice && (
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E5E5E5] dark:text-black dark:text-white">
             <Check className="h-4 w-4" />
             <span>{settingsSavedNotice}</span>
           </span>
@@ -428,8 +428,8 @@ export const SettingsPage: React.FC<{
             onClick={() => setActiveFilter(tab.id)}
             className={`min-h-[40px] rounded-xl px-3.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
               activeFilter === tab.id
-                ? 'bg-[#2563EB] text-white'
-                : 'border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121212] text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-black text-white dark:bg-white dark:text-black'
+                : 'border border-black/15 dark:border-white/10 bg-white dark:bg-[#111111] text-neutral-700 dark:text-neutral-300 hover:text-black dark:hover:text-white'
             }`}
           >
             {tab.label}
@@ -442,11 +442,11 @@ export const SettingsPage: React.FC<{
         <>
           <section
             data-testid="settings-player-section"
-            className="rounded-2xl border border-white/10 bg-[#121212] text-white p-5 space-y-5 shadow-md"
+            className="rounded-2xl border border-white/10 bg-[#111111] text-white p-5 space-y-5 shadow-md"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <Sliders className="h-5 w-5 text-[#60A5FA]" />
+                <Sliders className="h-5 w-5 text-white" />
                 <div>
                   <h2 className="text-base font-semibold text-white">Player Preferences</h2>
                   <p className="text-xs text-neutral-400">
@@ -469,7 +469,7 @@ export const SettingsPage: React.FC<{
                   id="pref-player-type"
                   value={playerPrefs.playerType}
                   onChange={(e) => updatePref('playerType', e.target.value as PlayerType)}
-                  className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#0A0A0A] px-3 text-xs font-medium text-white focus:border-[#60A5FA] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#0A0A0A] px-3 text-xs font-medium text-white focus:border-white focus:outline-none"
                 >
                   <option value="builtin">Built-in Pro Player (hls.js)</option>
                   <option value="vlc">VLC (org.videolan.vlc · Mobile)</option>
@@ -491,7 +491,7 @@ export const SettingsPage: React.FC<{
                   id="pref-aspect"
                   value={playerPrefs.aspect}
                   onChange={(e) => updatePref('aspect', e.target.value as PlayerAspect)}
-                  className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#0A0A0A] px-3 text-xs font-medium text-white focus:border-[#60A5FA] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#0A0A0A] px-3 text-xs font-medium text-white focus:border-white focus:outline-none"
                 >
                   <option value="fit">Fit (Contain)</option>
                   <option value="cover">Cover (Zoom)</option>
@@ -512,8 +512,8 @@ export const SettingsPage: React.FC<{
                       onClick={() => updatePref('seekSec', sec)}
                       className={`min-h-[38px] rounded-xl px-3 text-xs font-mono-tabular font-semibold transition-colors ${
                         playerPrefs.seekSec === sec
-                          ? 'bg-[#2563EB] text-white'
-                          : 'border border-white/10 bg-[#0A0A0A] text-neutral-300'
+                          ? 'bg-white text-black'
+                          : 'border border-white/15 bg-[#0A0A0A] text-neutral-300 hover:text-white'
                       }`}
                     >
                       {sec}s
@@ -535,8 +535,8 @@ export const SettingsPage: React.FC<{
                       onClick={() => updatePref('holdSpeed', spd)}
                       className={`min-h-[38px] rounded-xl px-3 text-xs font-mono-tabular font-semibold transition-colors ${
                         playerPrefs.holdSpeed === spd
-                          ? 'bg-[#2563EB] text-white'
-                          : 'border border-white/10 bg-[#0A0A0A] text-neutral-300'
+                          ? 'bg-white text-black'
+                          : 'border border-white/15 bg-[#0A0A0A] text-neutral-300 hover:text-white'
                       }`}
                     >
                       {spd}x
@@ -554,7 +554,7 @@ export const SettingsPage: React.FC<{
                   >
                     HLS Max Buffer Length
                   </label>
-                  <span className="text-xs font-mono-tabular font-semibold text-[#60A5FA]">
+                  <span className="text-xs font-mono-tabular font-semibold text-white">
                     {playerPrefs.bufferSec}s
                   </span>
                 </div>
@@ -566,7 +566,7 @@ export const SettingsPage: React.FC<{
                   step={5}
                   value={playerPrefs.bufferSec}
                   onChange={(e) => updatePref('bufferSec', Number(e.target.value))}
-                  className="w-full cursor-pointer accent-[#2563EB]"
+                  className="w-full cursor-pointer accent-white"
                 />
               </div>
 
@@ -579,7 +579,7 @@ export const SettingsPage: React.FC<{
                   >
                     Subtitle Text Size
                   </label>
-                  <span className="text-xs font-mono-tabular font-semibold text-[#60A5FA]">
+                  <span className="text-xs font-mono-tabular font-semibold text-white">
                     {playerPrefs.subSize}px
                   </span>
                 </div>
@@ -591,7 +591,7 @@ export const SettingsPage: React.FC<{
                   step={1}
                   value={playerPrefs.subSize}
                   onChange={(e) => updatePref('subSize', Number(e.target.value))}
-                  className="w-full cursor-pointer accent-[#2563EB]"
+                  className="w-full cursor-pointer accent-white"
                 />
               </div>
             </div>
@@ -611,12 +611,12 @@ export const SettingsPage: React.FC<{
                 aria-label="Auto-Resume Playback"
                 onClick={() => updatePref('autoResume', !playerPrefs.autoResume)}
                 className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                  playerPrefs.autoResume ? 'bg-[#2563EB]' : 'bg-white/15'
+                  playerPrefs.autoResume ? 'bg-white' : 'bg-white/20'
                 }`}
               >
                 <span
-                  className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
-                    playerPrefs.autoResume ? 'translate-x-6' : 'translate-x-1'
+                  className={`inline-block h-5 w-5 transform rounded-full transition-transform ${
+                    playerPrefs.autoResume ? 'translate-x-6 bg-black' : 'translate-x-1 bg-white'
                   }`}
                 />
               </button>
@@ -624,8 +624,8 @@ export const SettingsPage: React.FC<{
           </section>
 
           {/* Theme Mode Selector */}
-          <section className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121212] p-5 space-y-3 shadow-sm dark:shadow-none">
-            <label className="block text-sm font-semibold text-slate-900 dark:text-white">
+          <section className="rounded-2xl border border-black/15 dark:border-white/10 bg-white dark:bg-[#111111] p-5 space-y-3 shadow-sm dark:shadow-none">
+            <label className="block text-sm font-semibold text-black dark:text-white">
               App Theme (Dark / Light / System)
             </label>
             <div className="grid grid-cols-3 gap-2 max-w-md">
@@ -646,8 +646,8 @@ export const SettingsPage: React.FC<{
                     onClick={() => void updateAppSetting('themeMode', mode.id as ThemeMode)}
                     className={`min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors ${
                       active
-                        ? 'bg-[#2563EB] text-white'
-                        : 'border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0A0A0A] text-slate-700 dark:text-neutral-300'
+                        ? 'bg-black text-white dark:bg-white dark:text-black'
+                        : 'border border-black/15 dark:border-white/10 bg-[#F5F5F5] dark:bg-[#0A0A0A] text-neutral-700 dark:text-neutral-300'
                     }`}
                   >
                     <Icon className="h-4 w-4" />
@@ -659,14 +659,14 @@ export const SettingsPage: React.FC<{
           </section>
 
           {/* Direct Network Stream URL Launcher */}
-          <section className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121212] p-5 space-y-3 shadow-sm dark:shadow-none">
+          <section className="rounded-2xl border border-black/15 dark:border-white/10 bg-white dark:bg-[#111111] p-5 space-y-3 shadow-sm dark:shadow-none">
             <div className="flex items-center gap-2.5">
-              <Link2 className="h-5 w-5 text-[#2563EB] dark:text-[#60A5FA]" />
+              <Link2 className="h-5 w-5 text-black dark:text-white dark:text-black dark:text-white" />
               <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                <h2 className="text-base font-semibold text-black dark:text-white">
                   Direct Network Stream Player
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-neutral-400">
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   Launch any HTTP/HTTPS video or HLS (.m3u8) stream URL directly.
                 </p>
               </div>
@@ -696,17 +696,17 @@ export const SettingsPage: React.FC<{
                 onChange={(e) => setNetworkUrlInput(e.target.value)}
                 placeholder="https://.../master.m3u8, .mp4, or magnet:?xt=..."
                 aria-label="Direct stream URL"
-                className="min-h-[44px] flex-1 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0A0A0A] px-3 text-xs font-mono-tabular text-slate-900 dark:text-white focus:border-[#2563EB] focus:outline-none"
+                className="min-h-[44px] flex-1 rounded-xl border border-black/15 dark:border-white/10 bg-[#F5F5F5] dark:bg-[#0A0A0A] px-3 text-xs font-mono-tabular text-black dark:text-white focus:border-black dark:border-white focus:outline-none"
               />
               <button
                 type="submit"
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-4 text-xs font-semibold text-white hover:bg-[#1D4ED8] whitespace-nowrap"
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-black text-white dark:bg-white dark:text-black px-4 text-xs font-semibold hover:opacity-85 whitespace-nowrap"
               >
                 <Play className="h-4 w-4 fill-current" />
                 <span>Play Stream</span>
               </button>
             </form>
-            {networkUrlError && <p className="text-xs text-red-500">{networkUrlError}</p>}
+            {networkUrlError && <p className="text-xs text-neutral-800 dark:text-neutral-200">{networkUrlError}</p>}
           </section>
         </>
       )}
@@ -714,14 +714,14 @@ export const SettingsPage: React.FC<{
       {/* A5. Extensions + Health Badges + Test / Test All / Copy Error */}
       {showSection('extensions') && (
         <>
-          <section className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121212] p-5 space-y-4 shadow-sm dark:shadow-none">
+          <section className="rounded-2xl border border-black/15 dark:border-white/10 bg-white dark:bg-[#111111] p-5 space-y-4 shadow-sm dark:shadow-none">
             <div className="flex items-center gap-2.5">
-              <Puzzle className="h-5 w-5 text-[#2563EB] dark:text-[#60A5FA]" />
+              <Puzzle className="h-5 w-5 text-black dark:text-white dark:text-black dark:text-white" />
               <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                <h2 className="text-base font-semibold text-black dark:text-white">
                   Extensions · Add Repository
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-neutral-400">
+                <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
                   Paste an HTTPS repo JSON URL. Client supports API v{API_VERSION} and jsDelivr ES modules.
                 </p>
               </div>
@@ -734,12 +734,12 @@ export const SettingsPage: React.FC<{
                 onChange={(e) => setRepoUrlInput(e.target.value)}
                 placeholder="https://cdn.jsdelivr.net/gh/user/repo@main/repo.json"
                 aria-label="Repository HTTPS URL"
-                className="min-h-[44px] flex-1 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0A0A0A] px-3 text-xs font-mono-tabular text-slate-900 dark:text-white focus:border-[#2563EB] focus:outline-none"
+                className="min-h-[44px] flex-1 rounded-xl border border-black/15 dark:border-white/10 bg-[#F5F5F5] dark:bg-[#0A0A0A] px-3 text-xs font-mono-tabular text-black dark:text-white focus:border-black dark:border-white focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={addingRepo || !repoUrlInput.trim()}
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-4 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50 whitespace-nowrap"
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-black text-white dark:bg-white dark:text-black px-4 text-xs font-semibold hover:opacity-85 disabled:opacity-50 whitespace-nowrap"
               >
                 <Plus className="h-4 w-4" />
                 <span>{addingRepo ? 'Loading...' : 'Add Repo'}</span>
@@ -747,7 +747,7 @@ export const SettingsPage: React.FC<{
             </form>
 
             {addingRepo && repoProgress && (
-              <p className="text-xs font-mono-tabular text-[#3B82F6] dark:text-[#60A5FA]">
+              <p className="text-xs font-mono-tabular text-black dark:text-white dark:text-black dark:text-white">
                 {repoProgress}
               </p>
             )}
@@ -759,13 +759,13 @@ export const SettingsPage: React.FC<{
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                <h2 className="text-base font-semibold text-black dark:text-white">
                   Installed Plugins ({installed.length})
                 </h2>
                 {testAllSummary && (
                   <p
                     data-testid="test-all-summary"
-                    className="text-xs font-mono-tabular font-semibold text-[#1D4ED8] dark:text-[#60A5FA]"
+                    className="text-xs font-mono-tabular font-semibold text-[#E5E5E5] dark:text-black dark:text-white"
                   >
                     {testAllSummary}
                   </p>
@@ -776,19 +776,19 @@ export const SettingsPage: React.FC<{
                 type="button"
                 disabled={testingAll || installed.length === 0}
                 onClick={() => void handleTestAllPlugins()}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#121212] px-3.5 text-xs font-semibold text-slate-900 dark:text-white hover:border-[#2563EB] disabled:opacity-40"
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-black/15 dark:border-white/15 bg-white dark:bg-[#111111] px-3.5 text-xs font-semibold text-black dark:text-white hover:border-black dark:border-white disabled:opacity-40"
               >
-                <FlaskConical className={`h-4 w-4 text-[#2563EB] dark:text-[#60A5FA] ${testingAll ? 'animate-pulse' : ''}`} />
+                <FlaskConical className={`h-4 w-4 text-black dark:text-white dark:text-black dark:text-white ${testingAll ? 'animate-pulse' : ''}`} />
                 <span>{testingAll ? 'Testing...' : 'Test all'}</span>
               </button>
             </div>
 
             {installed.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121212] p-6 text-center text-xs text-slate-500 dark:text-neutral-400">
+              <div className="rounded-2xl border border-black/15 dark:border-white/10 bg-white dark:bg-[#111111] p-6 text-center text-xs text-neutral-500 dark:text-neutral-400">
                 No plugins installed yet. Install a plugin from a repository below.
               </div>
             ) : (
-              <div className="divide-y divide-slate-200 dark:divide-white/10 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121212]">
+              <div className="divide-y divide-black/15 dark:divide-white/10 rounded-2xl border border-black/15 dark:border-white/10 bg-white dark:bg-[#111111]">
                 {installed.map((plugin) => {
                   const health = healthMap[plugin.internalName] || {
                     status: plugin.apiVersion > API_VERSION
@@ -809,7 +809,7 @@ export const SettingsPage: React.FC<{
                     >
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                          <p className="truncate text-sm font-semibold text-black dark:text-white">
                             {plugin.name}
                           </p>
                           <span
@@ -819,19 +819,19 @@ export const SettingsPage: React.FC<{
                             <span>{badge.label}</span>
                           </span>
                           {health.fails > 0 && (
-                            <span className="text-[11px] font-mono-tabular text-red-500 dark:text-red-300">
+                            <span className="text-[11px] font-mono-tabular text-neutral-800 dark:text-neutral-200 dark:text-neutral-800 dark:text-neutral-200">
                               fails: {health.fails}
                             </span>
                           )}
                         </div>
 
-                        <p className="truncate text-xs text-slate-500 dark:text-neutral-400">
+                        <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">
                           {plugin.internalName} · v{plugin.version} · API v{plugin.apiVersion} ·{' '}
                           {plugin.lang || 'en'}
                         </p>
 
                         {health.detail && (
-                          <p className="text-xs font-mono-tabular text-slate-600 dark:text-neutral-300 break-words">
+                          <p className="text-xs font-mono-tabular text-neutral-600 dark:text-neutral-300 break-words">
                             {health.detail}
                           </p>
                         )}
@@ -842,9 +842,9 @@ export const SettingsPage: React.FC<{
                           type="button"
                           disabled={isTestingThis || testingAll}
                           onClick={() => void handleTestPlugin(plugin)}
-                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-white/15 px-3 text-xs font-semibold text-slate-800 dark:text-neutral-200 hover:border-[#2563EB] disabled:opacity-45"
+                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-black/15 dark:border-white/15 px-3 text-xs font-semibold text-neutral-800 dark:text-neutral-200 hover:border-black dark:border-white disabled:opacity-45"
                         >
-                          <FlaskConical className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#60A5FA]" />
+                          <FlaskConical className="h-3.5 w-3.5 text-black dark:text-white dark:text-black dark:text-white" />
                           <span>{isTestingThis ? 'Testing...' : 'Test'}</span>
                         </button>
 
@@ -853,8 +853,8 @@ export const SettingsPage: React.FC<{
                           onClick={() => void handleToggleEnabled(plugin)}
                           className={`min-h-[38px] rounded-xl px-3 text-xs font-semibold whitespace-nowrap ${
                             !isDisabled
-                              ? 'bg-[#2563EB] text-white'
-                              : 'border border-slate-200 dark:border-white/15 bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-neutral-300'
+                              ? 'bg-black text-white dark:bg-white dark:text-black'
+                              : 'border border-black/15 dark:border-white/15 bg-neutral-100 dark:bg-white/5 text-neutral-700 dark:text-neutral-300'
                           }`}
                         >
                           {isDisabled ? 'Enable' : 'Disable'}
@@ -863,7 +863,7 @@ export const SettingsPage: React.FC<{
                         <button
                           type="button"
                           onClick={() => void handleCopyPluginError(plugin, health)}
-                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-white/15 px-3 text-xs font-semibold text-slate-700 dark:text-neutral-300 hover:border-[#2563EB]"
+                          className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-black/15 dark:border-white/15 px-3 text-xs font-semibold text-neutral-700 dark:text-neutral-300 hover:border-black dark:border-white"
                         >
                           <Copy className="h-3.5 w-3.5" />
                           <span>
@@ -874,7 +874,7 @@ export const SettingsPage: React.FC<{
                         <button
                           type="button"
                           onClick={() => void handleUninstall(plugin.internalName)}
-                          className="min-h-[38px] rounded-xl border border-red-500/30 px-3 text-xs font-semibold text-red-500 dark:text-red-300 hover:bg-red-500/10 whitespace-nowrap"
+                          className="min-h-[38px] rounded-xl border border-black/25 dark:border-white/25 px-3 text-xs font-semibold text-neutral-800 dark:text-neutral-200 dark:text-neutral-800 dark:text-neutral-200 hover:bg-black/5 dark:bg-white/10 whitespace-nowrap"
                         >
                           Uninstall
                         </button>
@@ -887,12 +887,12 @@ export const SettingsPage: React.FC<{
           </section>
 
           <section className="space-y-4">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+            <h2 className="text-base font-semibold text-black dark:text-white">
               Repositories ({repos.length})
             </h2>
 
             {repos.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121212] p-6 text-center text-xs text-slate-500 dark:text-neutral-400">
+              <div className="rounded-2xl border border-black/15 dark:border-white/10 bg-white dark:bg-[#111111] p-6 text-center text-xs text-neutral-500 dark:text-neutral-400">
                 No repositories added yet. Paste your repo JSON URL above.
               </div>
             ) : (
@@ -913,19 +913,19 @@ export const SettingsPage: React.FC<{
                 return (
                   <div
                     key={group.url}
-                    className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121212] p-4 space-y-3"
+                    className="rounded-2xl border border-black/15 dark:border-white/10 bg-white dark:bg-[#111111] p-4 space-y-3"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        <h3 className="text-sm font-bold text-black dark:text-white">
                           {group.name} ({group.plugins.length})
                         </h3>
                         {group.description && (
-                          <p className="mt-0.5 text-xs text-slate-500 dark:text-neutral-400">
+                          <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
                             {group.description}
                           </p>
                         )}
-                        <p className="mt-0.5 truncate text-[11px] font-mono-tabular text-slate-400 dark:text-neutral-500">
+                        <p className="mt-0.5 truncate text-[11px] font-mono-tabular text-neutral-400 dark:text-neutral-500">
                           {group.url} · Manifest v{group.manifestVersion || 1}
                         </p>
                       </div>
@@ -934,7 +934,7 @@ export const SettingsPage: React.FC<{
                         type="button"
                         onClick={() => void handleRemoveRepo(group.url)}
                         aria-label={`Remove ${group.name}`}
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-red-500 dark:text-red-400 hover:bg-red-500/10 shrink-0"
+                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-neutral-800 dark:text-neutral-200 dark:text-neutral-800 dark:text-neutral-200 hover:bg-black/5 dark:bg-white/10 shrink-0"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -950,13 +950,13 @@ export const SettingsPage: React.FC<{
                         }}
                         placeholder={`Filter ${group.plugins.length} plugins in ${group.name}...`}
                         aria-label={`Filter plugins in ${group.name}`}
-                        className="min-h-[38px] w-full rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0A0A0A] px-3 text-xs text-slate-900 dark:text-white focus:border-[#3B82F6] focus:outline-none"
+                        className="min-h-[38px] w-full rounded-xl border border-black/15 dark:border-white/10 bg-[#F5F5F5] dark:bg-[#0A0A0A] px-3 text-xs text-black dark:text-white focus:border-black dark:border-white focus:outline-none"
                       />
                     )}
 
-                    <div className="divide-y divide-slate-200 dark:divide-white/10 border-t border-slate-200 dark:border-white/10 pt-2">
+                    <div className="divide-y divide-black/15 dark:divide-white/10 border-t border-black/15 dark:border-white/10 pt-2">
                       {visiblePlugins.length === 0 ? (
-                        <p className="py-4 text-center text-xs text-slate-500 dark:text-neutral-400">
+                        <p className="py-4 text-center text-xs text-neutral-500 dark:text-neutral-400">
                           No plugins match "{searchQuery}".
                         </p>
                       ) : (
@@ -972,10 +972,10 @@ export const SettingsPage: React.FC<{
                               className="flex flex-wrap items-center justify-between gap-3 py-3"
                             >
                               <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-medium text-slate-900 dark:text-white">
+                                <p className="truncate text-sm font-medium text-black dark:text-white">
                                   {plug.name}
                                 </p>
-                                <p className="text-xs text-slate-500 dark:text-neutral-400">
+                                <p className="text-xs text-neutral-500 dark:text-neutral-400">
                                   {plug.className} · v{plug.version} · API v{plug.apiVersion}
                                   {unsupportedApi
                                     ? ` (app too old: v${plug.apiVersion} > v${API_VERSION})`
@@ -991,7 +991,7 @@ export const SettingsPage: React.FC<{
                                 <button
                                   type="button"
                                   onClick={() => void handleUninstall(plug.internalName)}
-                                  className="min-h-[40px] rounded-xl border border-slate-200 dark:border-white/15 px-3.5 text-xs font-semibold text-slate-600 dark:text-neutral-300 hover:text-red-500 dark:hover:text-red-300 whitespace-nowrap"
+                                  className="min-h-[40px] rounded-xl border border-black/15 dark:border-white/15 px-3.5 text-xs font-semibold text-neutral-600 dark:text-neutral-300 hover:text-neutral-800 dark:text-neutral-200 dark:hover:text-neutral-800 dark:text-neutral-200 whitespace-nowrap"
                                 >
                                   Uninstall
                                 </button>
@@ -1000,7 +1000,7 @@ export const SettingsPage: React.FC<{
                                   type="button"
                                   disabled={!canInstall}
                                   onClick={() => void handleInstall(plug, group.url, false)}
-                                  className="min-h-[40px] rounded-xl bg-[#2563EB] px-3.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-40 whitespace-nowrap"
+                                  className="min-h-[40px] rounded-xl bg-black text-white dark:bg-white dark:text-black px-3.5 text-xs font-semibold hover:opacity-85 disabled:opacity-40 whitespace-nowrap"
                                 >
                                   {isCs3 ? 'Android Only' : 'Install'}
                                 </button>
@@ -1020,7 +1020,7 @@ export const SettingsPage: React.FC<{
                             [group.url]: (prev[group.url] || 25) + 50,
                           }))
                         }
-                        className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0A0A0A] text-xs font-semibold text-slate-800 dark:text-neutral-200 hover:border-[#3B82F6]/60 transition-colors"
+                        className="w-full min-h-[40px] rounded-xl border border-black/15 dark:border-white/10 bg-[#F5F5F5] dark:bg-[#0A0A0A] text-xs font-semibold text-neutral-800 dark:text-neutral-200 hover:border-black/40 dark:border-white/40 transition-colors"
                       >
                         Show more ({remainingCount} remaining)
                       </button>
@@ -1037,16 +1037,16 @@ export const SettingsPage: React.FC<{
       {showSection('diagnostics') && (
         <section
           data-testid="settings-diagnostics-section"
-          className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121212] p-5 space-y-5 shadow-sm dark:shadow-none"
+          className="rounded-2xl border border-black/15 dark:border-white/10 bg-white dark:bg-[#111111] p-5 space-y-5 shadow-sm dark:shadow-none"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <Activity className="h-5 w-5 text-[#2563EB] dark:text-[#60A5FA]" />
+              <Activity className="h-5 w-5 text-black dark:text-white dark:text-black dark:text-white" />
               <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                <h2 className="text-base font-semibold text-black dark:text-white">
                   Diagnostics &amp; Proxy Override
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-neutral-400">
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   Client API v{API_VERSION} · {diagnosticErrors.length} runtime error(s) captured (max 50).
                 </p>
               </div>
@@ -1057,7 +1057,7 @@ export const SettingsPage: React.FC<{
                 type="button"
                 disabled={proxyChecking}
                 onClick={() => void handleRunProxyCheck()}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-[#EDF2EF] dark:bg-[#0A0A0A] px-3.5 text-xs font-semibold text-slate-900 dark:text-white hover:border-[#2563EB]"
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-black/15 dark:border-white/15 bg-[#F5F5F5] dark:bg-[#0A0A0A] px-3.5 text-xs font-semibold text-black dark:text-white hover:border-black dark:border-white"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${proxyChecking ? 'animate-spin' : ''}`} />
                 <span>{proxyChecking ? 'Checking...' : 'Proxy check'}</span>
@@ -1066,7 +1066,7 @@ export const SettingsPage: React.FC<{
               <button
                 type="button"
                 onClick={() => void handleExportDiagnostics()}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-black text-white dark:bg-white dark:text-black px-3.5 text-xs font-semibold hover:opacity-85"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Export log</span>
@@ -1079,8 +1079,8 @@ export const SettingsPage: React.FC<{
               data-testid="proxy-check-result"
               className={`rounded-xl border px-3.5 py-2.5 text-xs font-mono-tabular ${
                 proxyCheckResult.ok
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                  : 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300'
+                  ? 'border-black/25 dark:border-white/25 bg-black/5 dark:bg-white/10 text-black dark:text-white dark:text-black dark:text-white'
+                  : 'border-black/25 dark:border-white/25 bg-black/5 dark:bg-white/10 text-neutral-800 dark:text-neutral-200 dark:text-neutral-800 dark:text-neutral-200'
               }`}
             >
               {proxyCheckResult.ok
@@ -1090,20 +1090,20 @@ export const SettingsPage: React.FC<{
           )}
 
           {diagExportNotice && (
-            <p className="text-xs text-[#1D4ED8] dark:text-[#60A5FA]">{diagExportNotice}</p>
+            <p className="text-xs text-[#E5E5E5] dark:text-black dark:text-white">{diagExportNotice}</p>
           )}
 
           {/* API Version Comparison Table */}
           <div className="space-y-2">
-            <h3 className="text-xs font-semibold text-slate-700 dark:text-neutral-300">
+            <h3 className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
               API Version Compatibility (Client API_VERSION = v{API_VERSION})
             </h3>
             {installed.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-neutral-400">
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
                 No plugins installed to compare.
               </p>
             ) : (
-              <div className="divide-y divide-slate-200 dark:divide-white/10 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0A0A0A]">
+              <div className="divide-y divide-black/15 dark:divide-white/10 rounded-xl border border-black/15 dark:border-white/10 bg-[#F5F5F5] dark:bg-[#0A0A0A]">
                 {installed.map((p) => {
                   const compatible = p.apiVersion <= API_VERSION;
                   return (
@@ -1111,14 +1111,14 @@ export const SettingsPage: React.FC<{
                       key={p.internalName}
                       className="flex items-center justify-between gap-2 px-3 py-2 text-xs font-mono-tabular"
                     >
-                      <span className="truncate font-medium text-slate-900 dark:text-white">
+                      <span className="truncate font-medium text-black dark:text-white">
                         {p.name} ({p.internalName})
                       </span>
                       <span
                         className={
                           compatible
-                            ? 'text-[#1D4ED8] dark:text-[#60A5FA]'
-                            : 'text-blue-600 dark:text-blue-300'
+                            ? 'text-[#E5E5E5] dark:text-black dark:text-white'
+                            : 'text-neutral-700 dark:text-neutral-300 dark:text-neutral-700 dark:text-neutral-300'
                         }
                       >
                         plugin v{p.apiVersion} vs app v{API_VERSION}{' '}
@@ -1136,11 +1136,11 @@ export const SettingsPage: React.FC<{
             <div>
               <label
                 htmlFor="proxy-list-textarea"
-                className="block text-xs font-semibold text-slate-700 dark:text-neutral-300"
+                className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300"
               >
                 Custom Proxy List Override (one URL per line, use {'{url}'} placeholder)
               </label>
-              <p className="text-[11px] text-slate-500 dark:text-neutral-400">
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
                 Default fallback chain tries corsproxy.io, api.allorigins.win, and api.codetabs.com (8s timeout each).
               </p>
             </div>
@@ -1150,12 +1150,12 @@ export const SettingsPage: React.FC<{
               value={proxyListText}
               onChange={(e) => setProxyListText(e.target.value)}
               placeholder={DEFAULT_PROXY_TEMPLATES_TEXT}
-              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0A0A0A] p-3 text-xs font-mono-tabular text-slate-900 dark:text-white focus:border-[#2563EB] focus:outline-none"
+              className="w-full rounded-xl border border-black/15 dark:border-white/10 bg-[#F5F5F5] dark:bg-[#0A0A0A] p-3 text-xs font-mono-tabular text-black dark:text-white focus:border-black dark:border-white focus:outline-none"
             />
             <div className="flex flex-wrap gap-2">
               <button
                 type="submit"
-                className="min-h-[40px] rounded-xl bg-[#2563EB] px-4 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+                className="min-h-[40px] rounded-xl bg-black text-white dark:bg-white dark:text-black px-4 text-xs font-semibold hover:opacity-85"
               >
                 Save Proxy Override
               </button>
@@ -1169,13 +1169,13 @@ export const SettingsPage: React.FC<{
                   setProxyStatus('Reset to default 3-proxy fallback chain.');
                   window.setTimeout(() => setProxyStatus(null), 3000);
                 }}
-                className="min-h-[40px] rounded-xl border border-slate-200 dark:border-white/10 px-3 text-xs font-medium text-slate-700 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-white/5"
+                className="min-h-[40px] rounded-xl border border-black/15 dark:border-white/10 px-3 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-white/5"
               >
                 Reset Proxies
               </button>
             </div>
             {proxyStatus && (
-              <p className="text-xs text-[#1D4ED8] dark:text-[#60A5FA]">{proxyStatus}</p>
+              <p className="text-xs text-[#E5E5E5] dark:text-black dark:text-white">{proxyStatus}</p>
             )}
           </form>
         </section>
@@ -1183,21 +1183,21 @@ export const SettingsPage: React.FC<{
 
       {/* Security Shield */}
       {showSection('security') && (
-        <section className="rounded-2xl border border-[#2563EB]/30 bg-white dark:bg-[#121212] p-5 space-y-4 shadow-sm dark:shadow-none">
+        <section className="rounded-2xl border border-black/20 dark:border-white/20 bg-white dark:bg-[#111111] p-5 space-y-4 shadow-sm dark:shadow-none">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2563EB]/15 text-[#2563EB] dark:text-[#60A5FA]">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-black/10 dark:bg-white/10 text-black dark:text-white dark:text-black dark:text-white">
                 {scanReport?.overall === 'attention' || quarantined.length > 0 ? (
-                  <ShieldAlert className="h-5 w-5 text-amber-500 dark:text-amber-400" />
+                  <ShieldAlert className="h-5 w-5 text-neutral-700 dark:text-neutral-300 dark:text-neutral-700 dark:text-neutral-300" />
                 ) : (
                   <ShieldCheck className="h-5 w-5" />
                 )}
               </div>
               <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                <h2 className="text-base font-semibold text-black dark:text-white">
                   AI Security Shield &amp; Auto-Heal
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-neutral-400">
+                <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
                   Scans remote JS plugins, repos, stream URLs, and local storage for unsafe payloads.
                 </p>
               </div>
@@ -1207,7 +1207,7 @@ export const SettingsPage: React.FC<{
               type="button"
               disabled={scanning}
               onClick={() => void handleRunSafetyScan()}
-              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50 whitespace-nowrap"
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-black text-white dark:bg-white dark:text-black px-4 text-xs font-semibold hover:opacity-85 disabled:opacity-50 whitespace-nowrap"
             >
               <RefreshCw className={`h-4 w-4 ${scanning ? 'animate-spin' : ''}`} />
               <span>{scanning ? 'Scanning & Healing...' : 'Run Safety Scan'}</span>
@@ -1215,8 +1215,8 @@ export const SettingsPage: React.FC<{
           </div>
 
           {scanReport && (
-            <div className="space-y-2 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0A0A0A] p-3.5">
-              <p className="text-xs font-semibold text-slate-900 dark:text-white">
+            <div className="space-y-2 rounded-xl border border-black/15 dark:border-white/10 bg-[#F5F5F5] dark:bg-[#0A0A0A] p-3.5">
+              <p className="text-xs font-semibold text-black dark:text-white">
                 {scanReport.overall === 'clean'
                   ? 'All checks passed — no unsafe scripts or links detected.'
                   : `Auto-Heal completed: ${scanReport.healedCount} repaired · ${scanReport.blockedCount} threat(s) quarantined.`}
@@ -1225,9 +1225,9 @@ export const SettingsPage: React.FC<{
           )}
 
           {incidents.length > 0 && (
-            <div className="space-y-2 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0A0A0A] p-3.5">
+            <div className="space-y-2 rounded-xl border border-black/15 dark:border-white/10 bg-[#F5F5F5] dark:bg-[#0A0A0A] p-3.5">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-slate-700 dark:text-neutral-300">
+                <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
                   Recent Actions ({incidents.length})
                 </p>
                 <button
@@ -1236,19 +1236,19 @@ export const SettingsPage: React.FC<{
                     await clearSecurityIncidents();
                     await loadAll();
                   }}
-                  className="text-xs text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white"
+                  className="text-xs text-neutral-500 dark:text-neutral-400 hover:text-black dark:hover:text-white"
                 >
                   Clear
                 </button>
               </div>
               <div className="space-y-1.5 max-h-36 overflow-y-auto">
                 {incidents.slice(0, 6).map((inc) => (
-                  <div key={inc.id} className="text-[11px] text-slate-600 dark:text-neutral-400">
-                    <span className="font-semibold text-slate-800 dark:text-neutral-200">
+                  <div key={inc.id} className="text-[11px] text-neutral-600 dark:text-neutral-400">
+                    <span className="font-semibold text-neutral-800 dark:text-neutral-200">
                       {inc.target}
                     </span>{' '}
                     — {inc.reason}{' '}
-                    <span className="text-[#1D4ED8] dark:text-[#60A5FA]">({inc.actionTaken})</span>
+                    <span className="text-[#E5E5E5] dark:text-black dark:text-white">({inc.actionTaken})</span>
                   </div>
                 ))}
               </div>
@@ -1259,14 +1259,14 @@ export const SettingsPage: React.FC<{
 
       {/* Storage & Reset */}
       {showSection('storage') && (
-        <section className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121212] p-5 space-y-4 shadow-sm dark:shadow-none">
+        <section className="rounded-2xl border border-black/15 dark:border-white/10 bg-white dark:bg-[#111111] p-5 space-y-4 shadow-sm dark:shadow-none">
           <div className="flex items-center gap-2.5">
-            <Database className="h-5 w-5 text-[#2563EB] dark:text-[#60A5FA]" />
+            <Database className="h-5 w-5 text-black dark:text-white dark:text-black dark:text-white" />
             <div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+              <h2 className="text-base font-semibold text-black dark:text-white">
                 Storage, Cache &amp; Reset
               </h2>
-              <p className="text-xs text-slate-500 dark:text-neutral-400">
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
                 Manage cached feeds, playback history, saved watchlist, and player defaults.
               </p>
             </div>
@@ -1281,9 +1281,9 @@ export const SettingsPage: React.FC<{
                 setStorageNotice('Cleared in-memory feed and plugin cache.');
                 window.setTimeout(() => setStorageNotice(null), 3000);
               }}
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0A0A0A] px-3 text-xs font-semibold text-slate-900 dark:text-white hover:border-[#2563EB]/60"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-black/15 dark:border-white/10 bg-[#F5F5F5] dark:bg-[#0A0A0A] px-3 text-xs font-semibold text-black dark:text-white hover:border-black/40 dark:border-white/40"
             >
-              <RefreshCw className="h-4 w-4 text-[#2563EB] dark:text-[#60A5FA]" />
+              <RefreshCw className="h-4 w-4 text-black dark:text-white dark:text-black dark:text-white" />
               <span>Clear Feed Cache</span>
             </button>
 
@@ -1294,7 +1294,7 @@ export const SettingsPage: React.FC<{
                 setStorageNotice('Cleared watch history.');
                 window.setTimeout(() => setStorageNotice(null), 3000);
               }}
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0A0A0A] px-3 text-xs font-semibold text-slate-900 dark:text-white hover:border-red-500/40 hover:text-red-500 dark:hover:text-red-300"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-black/15 dark:border-white/10 bg-[#F5F5F5] dark:bg-[#0A0A0A] px-3 text-xs font-semibold text-black dark:text-white hover:border-black/25 dark:border-white/25 hover:text-neutral-800 dark:text-neutral-200 dark:hover:text-neutral-800 dark:text-neutral-200"
             >
               <Trash2 className="h-4 w-4" />
               <span>Clear Watch History</span>
@@ -1307,7 +1307,7 @@ export const SettingsPage: React.FC<{
                 setStorageNotice('Cleared watchlist.');
                 window.setTimeout(() => setStorageNotice(null), 3000);
               }}
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0A0A0A] px-3 text-xs font-semibold text-slate-900 dark:text-white hover:border-red-500/40 hover:text-red-500 dark:hover:text-red-300"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-black/15 dark:border-white/10 bg-[#F5F5F5] dark:bg-[#0A0A0A] px-3 text-xs font-semibold text-black dark:text-white hover:border-black/25 dark:border-white/25 hover:text-neutral-800 dark:text-neutral-200 dark:hover:text-neutral-800 dark:text-neutral-200"
             >
               <Trash2 className="h-4 w-4" />
               <span>Clear Watchlist</span>
@@ -1323,7 +1323,7 @@ export const SettingsPage: React.FC<{
                 setStorageNotice('Reset player & app preferences to defaults.');
                 window.setTimeout(() => setStorageNotice(null), 3000);
               }}
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0A0A0A] px-3 text-xs font-semibold text-slate-700 dark:text-neutral-200 hover:border-slate-300 dark:hover:border-white/30"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-black/15 dark:border-white/10 bg-[#F5F5F5] dark:bg-[#0A0A0A] px-3 text-xs font-semibold text-neutral-700 dark:text-neutral-200 hover:border-neutral-300 dark:hover:border-white/30"
             >
               <RotateCcw className="h-4 w-4" />
               <span>Reset Preferences</span>
@@ -1331,7 +1331,7 @@ export const SettingsPage: React.FC<{
           </div>
 
           {storageNotice && (
-            <p className="text-xs text-[#1D4ED8] dark:text-[#60A5FA]">{storageNotice}</p>
+            <p className="text-xs text-[#E5E5E5] dark:text-black dark:text-white">{storageNotice}</p>
           )}
         </section>
       )}

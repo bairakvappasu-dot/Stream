@@ -133,47 +133,47 @@ export function getStatusBadgeMeta(status: PluginStatus): {
   switch (status) {
     case 'ok':
       return {
-        emoji: '✅',
+        emoji: '●',
         label: 'ok',
-        toneClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+        toneClass: 'bg-black text-white border-black dark:bg-white dark:text-black dark:border-white',
       };
     case 'import_fail':
       return {
-        emoji: '⚠️',
+        emoji: '!',
         label: 'import fail',
-        toneClass: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
+        toneClass: 'bg-neutral-200 text-black border-neutral-400 dark:bg-neutral-800 dark:text-white dark:border-neutral-600',
       };
     case 'api_too_new':
       return {
-        emoji: '🔵',
+        emoji: '↑',
         label: 'app too old',
-        toneClass: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30',
+        toneClass: 'bg-neutral-200 text-black border-neutral-400 dark:bg-neutral-800 dark:text-white dark:border-neutral-600',
       };
     case 'proxy':
       return {
-        emoji: '🟠',
+        emoji: '↔',
         label: 'proxy',
-        toneClass: 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30',
+        toneClass: 'bg-neutral-200 text-black border-neutral-400 dark:bg-neutral-800 dark:text-white dark:border-neutral-600',
       };
     case 'crash':
       return {
-        emoji: '🔴',
+        emoji: '×',
         label: 'crash',
-        toneClass: 'bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/30',
+        toneClass: 'bg-black/10 text-black border-black/40 dark:bg-white/10 dark:text-white dark:border-white/40',
       };
     case 'disabled':
       return {
-        emoji: '⛔',
+        emoji: '—',
         label: 'disabled',
-        toneClass: 'bg-slate-500/15 text-slate-600 dark:text-neutral-300 border-slate-500/30',
+        toneClass: 'bg-neutral-100 text-neutral-500 border-neutral-300 dark:bg-neutral-900 dark:text-neutral-500 dark:border-neutral-800',
       };
     case 'unknown':
     case 'untested':
     default:
       return {
-        emoji: '❓',
+        emoji: '?',
         label: status === 'unknown' ? 'unknown' : 'untested',
-        toneClass: 'bg-slate-500/10 text-slate-600 dark:text-neutral-400 border-slate-400/25',
+        toneClass: 'bg-neutral-100 text-neutral-600 border-neutral-300 dark:bg-neutral-900 dark:text-neutral-400 dark:border-neutral-700',
       };
   }
 }

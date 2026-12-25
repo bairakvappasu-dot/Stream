@@ -2,20 +2,24 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
-  BookmarkCheck,
+  Cast,
   Film,
+  Heart,
   Loader2,
   Play,
+  Search,
   Server,
+  Share2,
 } from 'lucide-react';
 import {
   getCachedDetails,
+  getHistoryEntry,
   getWatchlist,
   setCachedDetails,
   toggleWatchlistItem,
 } from '@/lib/db';
-import { formatServerInfo } from '@/lib/playerPreferences';
-import type { MediaItem, Provider, StreamLink } from '@/lib/types';
+import { formatClock, formatServerInfo } from '@/lib/playerPreferences';
+import type { HistoryEntry, MediaItem, Provider, StreamLink } from '@/lib/types';
 import { ErrorBanner } from '@/components/PosterCard';
 
 export const DetailsPage: React.FC<{
@@ -31,8 +35,9 @@ export const DetailsPage: React.FC<{
     parentTitle?: string,
     initialServerIndex?: number
   ) => void;
+  onOpenSearch?: () => void;
   onOpenSettings: () => void;
-}> = ({ provider, item, onBack, onPlayEpisode, onOpenSettings }) => {
+}> = ({ provider, item, onBack, onPlayEpisode, onOpenSearch, onOpenSettings }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [details, setDetails] = useState<{
@@ -42,6 +47,8 @@ export const DetailsPage: React.FC<{
   } | null>(null);
   const [inWatchlist, setInWatchlist] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
+  const [historyEntry, setHistoryEntry] = useState<HistoryEntry | null>(null);
+  const [shareNotice, setShareNotice] = useState(false);
 
   const [serverTargetEpisode, setServerTargetEpisode] = useState<MediaItem | null>(null);
   const [serverLinks, setServerLinks] = useState<StreamLink[] | null>(null);
@@ -52,6 +59,7 @@ export const DetailsPage: React.FC<{
     void getWatchlist().then((list) => {
       setInWatchlist(list.some((w) => w.url === item.url));
     });
+    void getHistoryEntry(item.url).then((hit) => setHistoryEntry(hit || null));
   }, [item.url]);
 
   const loadDetails = useCallback(
@@ -94,6 +102,21 @@ export const DetailsPage: React.FC<{
     setInWatchlist(added);
   };
 
+  const handleShare = async () => {
+    const shareText = `${details?.title || item.title}\n${item.url}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: details?.title || item.title, url: item.url });
+        return;
+      }
+      await navigator.clipboard?.writeText(shareText);
+    } catch {
+      // ignore cancelled share
+    }
+    setShareNotice(true);
+    window.setTimeout(() => setShareNotice(false), 1800);
+  };
+
   const handleFetchServersFor = async (ep: MediaItem) => {
     setServerTargetEpisode(ep);
     setLoadingServers(true);
@@ -111,249 +134,243 @@ export const DetailsPage: React.FC<{
 
   const parentTitle = details?.title || item.title;
   const episodesList = details?.episodes || [];
+  const firstEp = episodesList[0] || item;
+
+  const resumeLabel =
+    historyEntry && historyEntry.positionSec > 10
+      ? historyEntry.durationSec > historyEntry.positionSec
+        ? `${Math.max(1, Math.round((historyEntry.durationSec - historyEntry.positionSec) / 60))}m remaining`
+        : `Resume ${formatClock(historyEntry.positionSec)}`
+      : 'Play';
 
   return (
-    <div className="space-y-6 pb-10">
-      <div className="flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Back"
-          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] text-slate-900 dark:text-white hover:border-[#16A34A]/60 transition-colors"
-        >
-          <ArrowLeft className="h-5 w-5" />
-        </button>
+    <div className="min-h-screen bg-white dark:bg-[#000000] text-black dark:text-white pb-24">
+      {/* FULL-BLEED BACKDROP HERO (matching Image 2) */}
+      <div className="relative w-full aspect-[16/10] sm:aspect-[21/9] max-h-[380px] overflow-hidden bg-neutral-900">
+        {item.poster && !posterFailed ? (
+          <img
+            src={item.poster}
+            alt={parentTitle}
+            referrerPolicy="no-referrer"
+            onError={() => setPosterFailed(true)}
+            className="h-full w-full object-cover object-center"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-[#141414]">
+            <Film className="h-12 w-12 text-neutral-600" />
+          </div>
+        )}
 
-        <button
-          type="button"
-          onClick={() => void handleToggleWatchlist()}
-          className={`min-h-[44px] inline-flex items-center gap-2 rounded-xl border px-4 text-xs font-semibold whitespace-nowrap transition-colors ${
-            inWatchlist
-              ? 'border-[#16A34A] bg-[#16A34A]/15 text-[#15803D] dark:text-[#22C55E]'
-              : 'border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] text-slate-900 dark:text-white hover:border-slate-300 dark:hover:border-white/25'
-          }`}
-        >
-          {inWatchlist ? (
-            <BookmarkCheck className="h-4 w-4" />
-          ) : (
-            <Bookmark className="h-4 w-4" />
-          )}
-          <span>{inWatchlist ? 'In Watchlist' : 'Add to Watchlist'}</span>
-        </button>
-      </div>
+        {/* Top & Bottom Dark Scrims */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/80 via-black/35 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-white via-white/40 dark:from-[#000000] dark:via-[#000000]/55 to-transparent" />
 
-      {loading ? (
-        <div className="flex flex-col gap-5 sm:flex-row">
-          <div className="aspect-[2/3] w-40 shrink-0 animate-pulse rounded-2xl bg-slate-200 dark:bg-white/10" />
-          <div className="flex-1 space-y-3">
-            <div className="h-7 w-2/3 animate-pulse rounded bg-slate-200 dark:bg-white/10" />
-            <div className="h-4 w-full animate-pulse rounded bg-slate-200 dark:bg-white/10" />
-            <div className="h-4 w-4/5 animate-pulse rounded bg-slate-200 dark:bg-white/10" />
+        {/* Floating Top Action Row */}
+        <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between px-3 sm:px-6 pt-3">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white hover:bg-black/70 transition-colors"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => void handleFetchServersFor(firstEp)}
+              aria-label="Servers"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white hover:bg-black/70"
+            >
+              <Cast className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleToggleWatchlist()}
+              aria-label={inWatchlist ? 'Remove from Watchlist' : 'Add to Watchlist'}
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white hover:bg-black/70"
+            >
+              <Heart className={`h-4 w-4 ${inWatchlist ? 'fill-current' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleShare()}
+              aria-label="Share"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white hover:bg-black/70"
+            >
+              <Share2 className="h-4 w-4" />
+            </button>
+            {onOpenSearch && (
+              <button
+                type="button"
+                onClick={onOpenSearch}
+                aria-label="Search"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white hover:bg-black/70"
+              >
+                <Search className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
-      ) : error ? (
-        <ErrorBanner
-          error={error}
-          onRetry={() => void loadDetails(true)}
-          onOpenSettings={onOpenSettings}
-        />
-      ) : (
-        <>
-          <div className="flex flex-col gap-5 sm:flex-row">
-            <div className="aspect-[2/3] w-40 shrink-0 overflow-hidden rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816]">
-              {item.poster && !posterFailed ? (
-                <img
-                  src={item.poster}
-                  alt={parentTitle}
-                  referrerPolicy="no-referrer"
-                  onError={() => setPosterFailed(true)}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center">
-                  <Film className="h-8 w-8 text-slate-400 dark:text-neutral-500" />
-                </div>
-              )}
-            </div>
+      </div>
 
-            <div className="flex-1 space-y-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-neutral-400">
-                <span>{provider.name}</span>
-                <span aria-hidden="true">·</span>
-                <span>{provider.lang}</span>
+      {/* Main Details Stack (pure B&W matching Image 2) */}
+      <div className="mx-auto max-w-4xl px-4 sm:px-6 pt-3 space-y-5">
+        {shareNotice && (
+          <p className="text-xs font-mono-tabular text-neutral-500">Link copied.</p>
+        )}
+
+        {loading ? (
+          <div className="space-y-4 py-4">
+            <div className="h-6 w-2/3 animate-pulse rounded bg-neutral-200 dark:bg-white/10" />
+            <div className="h-4 w-full animate-pulse rounded bg-neutral-200 dark:bg-white/10" />
+            <div className="h-12 w-full animate-pulse rounded-lg bg-neutral-200 dark:bg-white/10" />
+          </div>
+        ) : error ? (
+          <ErrorBanner
+            error={error}
+            onRetry={() => void loadDetails(true)}
+            onOpenSettings={onOpenSettings}
+          />
+        ) : (
+          <>
+            {/* Source badge + title + quiet metadata */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                <span className="rounded-md border border-black/15 dark:border-white/15 bg-neutral-100 dark:bg-[#1A1A1A] px-2.5 py-1 font-semibold text-black dark:text-white">
+                  {provider.name}
+                </span>
+                <span className="text-neutral-500 dark:text-neutral-400">
+                  {episodesList.length > 1 ? `Series · ${episodesList.length} eps` : 'Movie'}
+                </span>
+                {provider.lang && (
+                  <span className="text-neutral-500 dark:text-neutral-400 uppercase">
+                    {provider.lang}
+                  </span>
+                )}
               </div>
-              <h1 className="text-2xl font-bold leading-tight text-slate-900 dark:text-white">
+
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-black dark:text-white">
                 {parentTitle}
               </h1>
-              {details?.plot ? (
-                <p className="max-w-2xl text-sm leading-relaxed text-slate-700 dark:text-neutral-300">
+
+              {details?.plot && (
+                <p className="text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                   {details.plot}
                 </p>
-              ) : (
-                <p className="text-xs text-slate-500 dark:text-neutral-500">
-                  No plot synopsis provided.
-                </p>
               )}
-
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const firstEp = episodesList[0] || item;
-                    onPlayEpisode(
-                      provider,
-                      firstEp,
-                      firstEp.url !== item.url ? `${parentTitle} — ${firstEp.title}` : parentTitle,
-                      firstEp.poster || item.poster,
-                      episodesList,
-                      parentTitle
-                    );
-                  }}
-                  className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#16A34A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#15803D] transition-colors whitespace-nowrap"
-                >
-                  <Play className="h-4 w-4 fill-current" />
-                  <span>Play</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const firstEp = episodesList[0] || item;
-                    void handleFetchServersFor(firstEp);
-                  }}
-                  className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#121816] px-4 py-2.5 text-sm font-semibold text-slate-900 dark:text-white hover:border-[#16A34A]/60 transition-colors whitespace-nowrap"
-                >
-                  <Server className="h-4 w-4 text-[#16A34A] dark:text-[#22C55E]" />
-                  <span>Choose Server</span>
-                </button>
-              </div>
             </div>
-          </div>
 
-          {serverTargetEpisode && (
-            <section className="rounded-2xl border border-[#16A34A]/30 bg-white dark:bg-[#121816] p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+            {/* Full-Width Stacked Buttons (matching Image 2 exactly!) */}
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onPlayEpisode(
+                    provider,
+                    firstEp,
+                    firstEp.url !== item.url ? `${parentTitle} — ${firstEp.title}` : parentTitle,
+                    firstEp.poster || item.poster,
+                    episodesList,
+                    parentTitle
+                  )
+                }
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-lg bg-black text-white dark:bg-white dark:text-black text-sm font-bold hover:opacity-90 active:scale-[0.99] transition-all"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                <span>{resumeLabel}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleFetchServersFor(firstEp)}
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-lg border border-black/15 dark:border-white/15 bg-neutral-100 dark:bg-[#141414] text-black dark:text-white text-sm font-semibold hover:opacity-85 active:scale-[0.99] transition-all"
+              >
+                <Server className="h-4 w-4" />
+                <span>Servers</span>
+              </button>
+            </div>
+
+            {/* Servers List Panel */}
+            {serverTargetEpisode && (
+              <section className="rounded-xl border border-black/15 dark:border-white/15 bg-neutral-100 dark:bg-[#111111] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold">
                     Servers · {serverTargetEpisode.title || parentTitle}
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-neutral-400">
-                    Pick a server to launch playback directly, or switch servers anytime inside the player.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setServerTargetEpisode(null)}
-                  className="min-h-[36px] rounded-lg px-3 text-xs text-slate-500 dark:text-neutral-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-white"
-                >
-                  Close
-                </button>
-              </div>
-
-              {loadingServers ? (
-                <div className="flex items-center gap-2 py-3 text-xs text-slate-600 dark:text-neutral-300">
-                  <Loader2 className="h-4 w-4 animate-spin text-[#16A34A] dark:text-[#22C55E]" />
-                  <span>Extracting servers from {provider.name}...</span>
-                </div>
-              ) : serverError ? (
-                <ErrorBanner
-                  error={serverError}
-                  onRetry={() => void handleFetchServersFor(serverTargetEpisode)}
-                  onOpenSettings={onOpenSettings}
-                />
-              ) : !serverLinks || serverLinks.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-neutral-400">
-                  No playable servers returned.
-                </p>
-              ) : (
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {serverLinks.map((lnk, idx) => {
-                    const info = formatServerInfo(lnk, idx);
-                    return (
-                      <button
-                        key={`${lnk.url}:${idx}`}
-                        type="button"
-                        onClick={() =>
-                          onPlayEpisode(
-                            provider,
-                            serverTargetEpisode,
-                            serverTargetEpisode.url !== item.url
-                              ? `${parentTitle} — ${serverTargetEpisode.title}`
-                              : parentTitle,
-                            serverTargetEpisode.poster || item.poster,
-                            episodesList,
-                            parentTitle,
-                            idx
-                          )
-                        }
-                        className="flex min-h-[54px] items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] px-3.5 py-2.5 text-left hover:border-[#16A34A] transition-colors"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                            {info.serverName}
-                          </p>
-                          <p className="truncate text-[11px] font-mono-tabular text-slate-500 dark:text-neutral-400">
-                            {info.qualityLabel} · {info.formatLabel} · {info.host}
-                          </p>
-                        </div>
-                        <Play className="h-4 w-4 shrink-0 text-[#16A34A] dark:text-[#22C55E]" />
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          )}
-
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                Episodes ({episodesList.length})
-              </h2>
-            </div>
-
-            {episodesList.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-6 text-center text-xs text-slate-500 dark:text-neutral-400">
-                No episodes returned. Use Play or Choose Server above to fetch links directly.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-200 dark:divide-white/10 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816]">
-                {episodesList.map((ep, idx) => (
-                  <div
-                    key={`${ep.url}:${idx}`}
-                    className="flex min-h-[56px] items-center justify-between gap-2 px-4 py-2 hover:bg-slate-50 dark:hover:bg-white/[0.03] transition-colors"
+                  <button
+                    type="button"
+                    onClick={() => setServerTargetEpisode(null)}
+                    className="text-xs text-neutral-500 hover:text-black dark:hover:text-white"
                   >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onPlayEpisode(
-                          provider,
-                          ep,
-                          `${parentTitle} — ${ep.title}`,
-                          ep.poster || item.poster,
-                          episodesList,
-                          parentTitle
-                        )
-                      }
-                      className="flex min-h-[44px] flex-1 items-center gap-3 min-w-0 text-left"
-                    >
-                      <span className="w-7 text-xs font-mono-tabular text-slate-400 dark:text-neutral-500 shrink-0">
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <span className="truncate text-sm font-medium text-slate-900 dark:text-white hover:text-[#15803D] dark:hover:text-[#22C55E]">
-                        {ep.title}
-                      </span>
-                    </button>
+                    Close
+                  </button>
+                </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => void handleFetchServersFor(ep)}
-                        title="Choose Server"
-                        className="min-h-[38px] rounded-lg border border-slate-200 dark:border-white/10 px-2.5 text-[11px] font-medium text-slate-600 dark:text-neutral-300 hover:border-[#16A34A]/60 hover:text-slate-900 dark:hover:text-white whitespace-nowrap"
-                      >
-                        Servers
-                      </button>
+                {loadingServers ? (
+                  <div className="flex items-center gap-2 py-2 text-xs text-neutral-500">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Loading servers...</span>
+                  </div>
+                ) : serverError ? (
+                  <ErrorBanner
+                    error={serverError}
+                    onRetry={() => void handleFetchServersFor(serverTargetEpisode)}
+                    onOpenSettings={onOpenSettings}
+                  />
+                ) : !serverLinks || serverLinks.length === 0 ? (
+                  <p className="text-xs text-neutral-500 text-center py-2">No Links Found</p>
+                ) : (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {serverLinks.map((lnk, idx) => {
+                      const info = formatServerInfo(lnk, idx);
+                      return (
+                        <button
+                          key={`${lnk.url}:${idx}`}
+                          type="button"
+                          onClick={() =>
+                            onPlayEpisode(
+                              provider,
+                              serverTargetEpisode,
+                              serverTargetEpisode.url !== item.url
+                                ? `${parentTitle} — ${serverTargetEpisode.title}`
+                                : parentTitle,
+                              serverTargetEpisode.poster || item.poster,
+                              episodesList,
+                              parentTitle,
+                              idx
+                            )
+                          }
+                          className="flex min-h-[52px] items-center justify-between gap-3 rounded-lg border border-black/15 dark:border-white/15 bg-white dark:bg-[#1A1A1A] px-3.5 py-2 text-left hover:border-black dark:hover:border-white transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold">{info.serverName}</p>
+                            <p className="truncate text-[11px] font-mono-tabular text-neutral-500">
+                              {info.qualityLabel} · {info.formatLabel}
+                            </p>
+                          </div>
+                          <Play className="h-4 w-4 shrink-0 fill-current" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Episodes List */}
+            {episodesList.length > 0 && (
+              <section className="space-y-2.5 pt-2">
+                <h2 className="text-sm font-bold text-black dark:text-white">
+                  Episodes ({episodesList.length})
+                </h2>
+                <div className="divide-y divide-black/10 dark:divide-white/10 rounded-xl border border-black/10 dark:border-white/10 bg-neutral-50 dark:bg-[#0E0E0E]">
+                  {episodesList.map((ep, idx) => (
+                    <div
+                      key={`${ep.url}:${idx}`}
+                      className="flex min-h-[54px] items-center justify-between gap-2 px-3.5 py-1.5"
+                    >
                       <button
                         type="button"
                         onClick={() =>
@@ -366,19 +383,58 @@ export const DetailsPage: React.FC<{
                             parentTitle
                           )
                         }
-                        aria-label={`Play ${ep.title}`}
-                        className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg text-[#16A34A] dark:text-[#22C55E] hover:bg-slate-100 dark:hover:bg-white/10"
+                        className="flex flex-1 items-center gap-3 min-w-0 text-left min-h-[42px]"
                       >
-                        <Play className="h-4 w-4 fill-current" />
+                        <span className="w-7 text-xs font-mono-tabular text-neutral-500 shrink-0">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <span className="truncate text-sm font-medium">{ep.title}</span>
                       </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleFetchServersFor(ep)}
+                          className="min-h-[34px] rounded-lg border border-black/15 dark:border-white/15 px-2.5 text-[11px] font-medium hover:border-black dark:hover:border-white"
+                        >
+                          Servers
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onPlayEpisode(
+                              provider,
+                              ep,
+                              `${parentTitle} — ${ep.title}`,
+                              ep.poster || item.poster,
+                              episodesList,
+                              parentTitle
+                            )
+                          }
+                          aria-label={`Play ${ep.title}`}
+                          className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg hover:bg-black/10 dark:hover:bg-white/10"
+                        >
+                          <Play className="h-4 w-4 fill-current" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              </section>
             )}
-          </section>
-        </>
-      )}
+          </>
+        )}
+      </div>
+
+      {/* Bottom-Right Floating Bookmark Toggle Button (matching Image 2) */}
+      <button
+        type="button"
+        onClick={() => void handleToggleWatchlist()}
+        aria-label={inWatchlist ? 'Remove bookmark' : 'Bookmark'}
+        className="fixed right-4 bottom-5 z-30 flex h-12 w-12 items-center justify-center rounded-xl border border-black/15 dark:border-white/15 bg-white dark:bg-[#1A1A1A] text-black dark:text-white shadow-xl active:scale-95 transition-transform"
+      >
+        <Bookmark className={`h-5 w-5 ${inWatchlist ? 'fill-current' : ''}`} />
+      </button>
     </div>
   );
 };

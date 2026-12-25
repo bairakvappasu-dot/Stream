@@ -32,16 +32,16 @@ export const ExternalPlayerPicker: React.FC<{
       role="dialog"
       aria-modal="true"
       aria-label="Choose Video Player"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-xs p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-t-2xl sm:rounded-2xl border border-white/10 bg-[#121816] text-white p-5 space-y-4 shadow-2xl"
+        className="w-full max-w-md rounded-t-2xl sm:rounded-2xl border border-white/15 bg-[#0A0A0A] text-white p-5 space-y-4 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Smartphone className="h-4 w-4 text-[#22C55E]" />
+            <Smartphone className="h-4 w-4 text-white" />
             <h2 className="text-sm font-bold">Open With Player</h2>
           </div>
           <button
@@ -55,7 +55,7 @@ export const ExternalPlayerPicker: React.FC<{
         </div>
 
         {!mobile && (
-          <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          <p className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-neutral-300">
             Android Intent links work on Android mobile devices. Use Built-in Player on desktop browsers.
           </p>
         )}
@@ -71,22 +71,20 @@ export const ExternalPlayerPicker: React.FC<{
             }}
             className={`w-full flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors ${
               currentChoice === 'builtin'
-                ? 'border-[#22C55E] bg-[#16A34A]/15'
-                : 'border-white/10 bg-[#0B0F0E] hover:border-white/25'
+                ? 'border-white bg-white/10 text-white'
+                : 'border-white/10 bg-[#141414] hover:border-white/30 text-white'
             }`}
           >
             <div className="flex items-center gap-3 min-w-0">
-              <MonitorPlay className="h-4 w-4 text-[#22C55E] shrink-0" />
+              <MonitorPlay className="h-4 w-4 text-white shrink-0" />
               <div className="min-w-0">
-                <p className="text-sm font-semibold">Built-in Pro Player</p>
+                <p className="text-sm font-semibold">Built-in Player</p>
                 <p className="text-[11px] text-neutral-400">
-                  HLS.js, gestures, 2x long-press, SRT/VTT &amp; proxy retry
+                  Simple black &amp; white controls, gestures, subtitles &amp; audio tracks
                 </p>
               </div>
             </div>
-            {currentChoice === 'builtin' && (
-              <Check className="h-4 w-4 text-[#22C55E] shrink-0" />
-            )}
+            {currentChoice === 'builtin' && <Check className="h-4 w-4 text-white shrink-0" />}
           </button>
 
           {EXTERNAL_PLAYERS.map((app) => {
@@ -102,14 +100,14 @@ export const ExternalPlayerPicker: React.FC<{
                   }
                   onSelectExternal(app.id, rememberChoice);
                 }}
-                className={`w-full flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors disabled:opacity-45 ${
+                className={`w-full flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors disabled:opacity-40 ${
                   active
-                    ? 'border-[#22C55E] bg-[#16A34A]/15'
-                    : 'border-white/10 bg-[#0B0F0E] hover:border-white/25'
+                    ? 'border-white bg-white/10 text-white'
+                    : 'border-white/10 bg-[#141414] hover:border-white/30 text-white'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <ExternalLink className="h-4 w-4 text-[#22C55E] shrink-0" />
+                  <ExternalLink className="h-4 w-4 text-white shrink-0" />
                   <div className="min-w-0">
                     <p className="text-sm font-semibold">{app.name}</p>
                     <p className="truncate text-[11px] text-neutral-400">
@@ -117,7 +115,7 @@ export const ExternalPlayerPicker: React.FC<{
                     </p>
                   </div>
                 </div>
-                {active && <Check className="h-4 w-4 text-[#22C55E] shrink-0" />}
+                {active && <Check className="h-4 w-4 text-white shrink-0" />}
               </button>
             );
           })}
@@ -128,7 +126,7 @@ export const ExternalPlayerPicker: React.FC<{
             type="checkbox"
             checked={rememberChoice}
             onChange={(e) => setRememberChoice(e.target.checked)}
-            className="h-4 w-4 accent-[#16A34A] rounded"
+            className="h-4 w-4 accent-white rounded"
           />
           <span>Remember my player choice</span>
         </label>

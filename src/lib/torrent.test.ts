@@ -2,9 +2,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildTorrServerStreamUrl,
+  decodeBencode,
+  DEFAULT_WEBRTC_TRACKERS,
+  enrichMagnetWithWebRtcTrackers,
   formatBytes,
   isTorrentOrMagnet,
   isVideoFileName,
+  parseTorrentFileBytes,
   parseTorrentInput,
 } from './torrent';
 import { isDirectCorsFriendlyHost } from './proxy';
@@ -33,6 +37,36 @@ describe('torrent helpers', () => {
     const parsedB32 = parseTorrentInput(b32Magnet);
     assert.equal(parsedB32.kind, 'magnet');
     assert.equal(parsedB32.infoHash, 'abcdefghijklmnopqrstuvwxyz234567');
+  });
+
+  it('enriches magnet links with WebRTC wss trackers without duplicates', () => {
+    const base = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Demo';
+    const enriched = enrichMagnetWithWebRtcTrackers(base);
+    for (const tr of DEFAULT_WEBRTC_TRACKERS) {
+      assert.ok(enriched.includes(encodeURIComponent(tr)), `missing tracker ${tr}`);
+    }
+    const onceMore = enrichMagnetWithWebRtcTrackers(enriched);
+    assert.equal(onceMore, enriched);
+  });
+
+  it('decodes bencoded .torrent bytes into infoHash, files, and magnet URI', async () => {
+    const enc = new TextEncoder();
+    const announce = 'wss://tracker.openwebtorrent.com';
+    const torrentStr =
+      `d8:announce${announce.length}:${announce}4:infod6:lengthi1048576e4:name10:sample.mp412:piece lengthi16384e6:pieces20:01234567890123456789ee`;
+    const bytes = enc.encode(torrentStr);
+
+    const decoded = decodeBencode(bytes);
+    assert.ok(decoded.infoSlice && decoded.infoSlice.length > 0);
+
+    const meta = await parseTorrentFileBytes(bytes);
+    assert.match(meta.infoHash, /^[a-f0-9]{40}$/);
+    assert.equal(meta.displayName, 'sample.mp4');
+    assert.equal(meta.files.length, 1);
+    assert.equal(meta.files[0].isVideo, true);
+    assert.equal(meta.files[0].length, 1048576);
+    assert.ok(meta.magnetUri.startsWith(`magnet:?xt=urn:btih:${meta.infoHash}`));
+    assert.ok(meta.magnetUri.includes(encodeURIComponent('wss://tracker.openwebtorrent.com')));
   });
 
   it('parses .torrent URLs and rejects invalid links', () => {

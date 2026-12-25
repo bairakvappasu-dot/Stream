@@ -43,7 +43,7 @@ import { PlayerPage } from '@/pages/PlayerPage';
 import { LibraryPage } from '@/pages/LibraryPage';
 import { TorrentPage } from '@/pages/TorrentPage';
 import { SettingsPage } from '@/pages/SettingsPage';
-import spidyLogo from '@/assets/images/spidy_stream_logo_1797159245902.jpg';
+import spidyLogo from '@/assets/images/spidy_stream_logo.png';
 
 type TopTab = 'home' | 'search' | 'library' | 'torrent' | 'settings';
 
@@ -300,32 +300,39 @@ export function App() {
     });
   };
 
-  const isFullBleedHome = activeRoute.page === 'home';
+  const isFullBleedPage =
+    activeRoute.page === 'home' ||
+    activeRoute.page === 'details' ||
+    activeRoute.page === 'player';
+
+  const hideMobileNav = activeRoute.page === 'player' || activeRoute.page === 'details';
 
   return (
-    <div className="min-h-screen bg-[#F6F8F7] text-slate-900 dark:bg-[#000000] dark:text-white flex flex-col transition-colors duration-200">
-      {/* Desktop Minimal Header (hidden on mobile Home so hero banner is full-bleed like screenshot) */}
+    <div className="min-h-screen bg-white text-black dark:bg-[#000000] dark:text-white flex flex-col transition-colors duration-200">
+      {/* Desktop Minimal Monochrome Header (hidden on full-bleed mobile Home/Details/Player) */}
       <header
         className={`${
-          isFullBleedHome ? 'hidden md:block' : 'block'
-        } sticky top-0 z-30 h-13 border-b border-slate-200/80 dark:border-white/[0.07] bg-white/95 dark:bg-[#000000]/90 backdrop-blur-md`}
+          isFullBleedPage ? 'hidden md:block' : 'block'
+        } ${
+          activeRoute.page === 'player' ? 'md:hidden' : ''
+        } sticky top-0 z-30 h-13 border-b border-black/10 dark:border-white/10 bg-white/95 dark:bg-[#000000]/90 backdrop-blur-md`}
       >
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
           <button
             type="button"
             onClick={() => switchTopTab('home')}
-            className="flex items-center gap-2.5 text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-sm sm:text-base font-bold tracking-tight text-black dark:text-white whitespace-nowrap shrink-0"
           >
             <img
               src={spidyLogo}
               alt="SPIDY STREAM"
               referrerPolicy="no-referrer"
-              className="h-7 w-7 rounded-lg object-cover shrink-0 border border-white/10"
+              className="h-7 w-7 rounded-lg object-cover shrink-0 border border-black/15 dark:border-white/15"
             />
             <span>SPIDY STREAM</span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-neutral-400">
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-neutral-500 dark:text-neutral-400">
             {(
               [
                 { id: 'home', label: 'Home' },
@@ -342,8 +349,8 @@ export function App() {
                   type="button"
                   data-testid={`nav-${navItem.id}`}
                   onClick={() => switchTopTab(navItem.id)}
-                  className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-950 dark:hover:text-white ${
-                    active ? 'text-[#2563EB] dark:text-[#60A5FA] font-semibold' : ''
+                  className={`whitespace-nowrap shrink-0 transition-colors hover:text-black dark:hover:text-white ${
+                    active ? 'text-black dark:text-white font-semibold underline underline-offset-8' : ''
                   }`}
                 >
                   {navItem.label}
@@ -359,9 +366,9 @@ export function App() {
               onClick={() => void handleToggleQuickTheme()}
               aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               title={isDark ? 'Light Mode' : 'Dark Mode'}
-              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#141414] text-slate-700 dark:text-neutral-200 hover:border-[#3B82F6]/60 transition-colors shrink-0"
+              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full border border-black/15 dark:border-white/15 bg-neutral-100 dark:bg-[#141414] text-black dark:text-white hover:opacity-80 transition-opacity shrink-0"
             >
-              {isDark ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-slate-700" />}
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
           </div>
         </div>
@@ -370,7 +377,7 @@ export function App() {
       {/* Main Content */}
       <main
         className={
-          isFullBleedHome
+          isFullBleedPage
             ? 'w-full flex-1'
             : 'mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-20 sm:px-6 md:pb-10'
         }
@@ -379,18 +386,18 @@ export function App() {
           <div
             role="status"
             className={`${
-              isFullBleedHome ? 'mx-4 mt-3 max-w-7xl md:mx-auto' : ''
-            } mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200`}
+              isFullBleedPage ? 'mx-4 mt-3 max-w-7xl md:mx-auto' : ''
+            } mb-4 flex items-center justify-between gap-3 rounded-2xl border border-black/25 dark:border-white/25 bg-neutral-100 dark:bg-[#141414] px-4 py-3 text-xs text-black dark:text-white`}
           >
             <div className="flex items-center gap-2 min-w-0">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+              <AlertTriangle className="h-4 w-4 shrink-0" />
               <span className="truncate font-medium">{disabledToast}</span>
             </div>
             <button
               type="button"
               onClick={() => setDisabledToast(null)}
               aria-label="Dismiss notification"
-              className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg hover:bg-amber-500/20 shrink-0"
+              className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg hover:bg-black/10 dark:hover:bg-white/10 shrink-0"
             >
               <X className="h-4 w-4" />
             </button>
@@ -398,7 +405,7 @@ export function App() {
         )}
 
         {booting ? (
-          <div className="py-16 text-center text-sm text-slate-500 dark:text-neutral-500">
+          <div className="py-16 text-center text-sm text-neutral-500">
             Loading...
           </div>
         ) : activeRoute.page === 'home' ? (
@@ -456,6 +463,7 @@ export function App() {
             item={activeRoute.item}
             onBack={popRoute}
             onPlayEpisode={handlePlayEpisode}
+            onOpenSearch={() => switchTopTab('search')}
             onOpenSettings={() => switchTopTab('settings')}
           />
         ) : (
@@ -476,42 +484,44 @@ export function App() {
         )}
       </main>
 
-      {/* Mobile 5-Icon Minimal Bottom Navigation Bar (matching attached CloudStream screenshot) */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 h-15 pb-safe border-t border-slate-200 dark:border-white/[0.06] bg-white/95 dark:bg-[#0B0B0D]/95 backdrop-blur-md md:hidden">
-        <div className="grid h-full grid-cols-5 items-center px-1">
-          {(
-            [
-              { id: 'home', label: 'Home', icon: Home },
-              { id: 'search', label: 'Search', icon: Search },
-              { id: 'library', label: 'Library', icon: Folder },
-              { id: 'torrent', label: 'Magnet', icon: Download },
-              { id: 'settings', label: 'Settings', icon: Settings },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const active = activeRoute.page === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                aria-label={tab.label}
-                onClick={() => switchTopTab(tab.id)}
-                className="flex h-full items-center justify-center"
-              >
-                <div
-                  className={`flex h-9 w-12 items-center justify-center rounded-full transition-colors ${
-                    active
-                      ? 'bg-blue-600/15 text-[#2563EB] dark:bg-[#172554]/85 dark:text-[#60A5FA]'
-                      : 'text-slate-500 dark:text-neutral-300'
-                  }`}
+      {/* Mobile 5-Icon Minimal Monochrome Bottom Navigation Bar */}
+      {!hideMobileNav && (
+        <nav className="fixed bottom-0 inset-x-0 z-40 h-15 pb-safe border-t border-black/10 dark:border-white/10 bg-white/95 dark:bg-[#0A0A0A]/95 backdrop-blur-md md:hidden">
+          <div className="grid h-full grid-cols-5 items-center px-1">
+            {(
+              [
+                { id: 'home', label: 'Home', icon: Home },
+                { id: 'search', label: 'Search', icon: Search },
+                { id: 'library', label: 'Library', icon: Folder },
+                { id: 'torrent', label: 'Magnet', icon: Download },
+                { id: 'settings', label: 'Settings', icon: Settings },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = activeRoute.page === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-label={tab.label}
+                  onClick={() => switchTopTab(tab.id)}
+                  className="flex h-full items-center justify-center"
                 >
-                  <Icon className="h-5 w-5" />
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+                  <div
+                    className={`flex h-9 w-12 items-center justify-center rounded-full transition-colors ${
+                      active
+                        ? 'bg-black text-white dark:bg-white dark:text-black'
+                        : 'text-neutral-500 dark:text-neutral-400'
+                    }`}
+                  >
+                    <Icon className="h-5 w-5" />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

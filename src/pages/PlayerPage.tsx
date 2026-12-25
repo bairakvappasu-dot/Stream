@@ -1,11 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  ExternalLink,
-  ListVideo,
   Loader2,
   Server,
-  SkipForward,
 } from 'lucide-react';
 import { getHistoryEntry, saveHistoryEntry } from '@/lib/db';
 import {
@@ -59,7 +56,6 @@ export const PlayerPage: React.FC<{
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [savedPositionSec, setSavedPositionSec] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [showEpisodes, setShowEpisodes] = useState(false);
   const [externalLaunched, setExternalLaunched] = useState<string | null>(null);
 
   const sourceLabel = provider?.name || 'Network Stream';
@@ -67,6 +63,11 @@ export const PlayerPage: React.FC<{
   const activeLink = links[selectedIndex] || null;
   const activeServerInfo = activeLink ? formatServerInfo(activeLink, selectedIndex) : null;
 
+  const currentEpisodeIdx = useMemo(
+    () => episodes.findIndex((e) => e.url === episodeUrl),
+    [episodes, episodeUrl]
+  );
+  const prevEpisode = currentEpisodeIdx > 0 ? episodes[currentEpisodeIdx - 1] : null;
   const nextEpisodeIdx = useMemo(
     () => computeNextEpisodeIndex(episodes, episodeUrl),
     [episodes, episodeUrl]
@@ -169,77 +170,26 @@ export const PlayerPage: React.FC<{
     setPickerOpen(false);
     if (activeLink?.url) {
       launchExternalPlayer(player, activeLink.url);
-      setExternalLaunched(player.toUpperCase());
+      setExternalLaunched(player === 'mx' ? 'MX Player' : player.toUpperCase());
     }
   };
 
   return (
-    <div className="space-y-4 pb-10">
-      {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back"
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] text-slate-900 dark:text-white hover:border-[#16A34A]/60 shrink-0 shadow-xs"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="truncate text-base font-bold text-slate-900 dark:text-white">{title}</h1>
-            <p className="truncate text-xs text-slate-500 dark:text-neutral-400">
-              {sourceLabel}
-              {activeServerInfo ? ` · ${activeServerInfo.serverName} (${activeServerInfo.qualityLabel})` : ''}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {activeLink && (
-            <button
-              type="button"
-              onClick={() => setPickerOpen(true)}
-              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] px-3.5 text-xs font-semibold text-slate-900 dark:text-white hover:border-[#16A34A]/60 whitespace-nowrap"
-            >
-              <ExternalLink className="h-4 w-4 text-[#16A34A] dark:text-[#22C55E]" />
-              <span>Open With</span>
-            </button>
-          )}
-
-          {episodes.length > 1 && (
-            <button
-              type="button"
-              onClick={() => setShowEpisodes((v) => !v)}
-              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] px-3.5 text-xs font-semibold text-slate-900 dark:text-white hover:border-[#16A34A]/60 whitespace-nowrap"
-            >
-              <ListVideo className="h-4 w-4 text-[#16A34A] dark:text-[#22C55E]" />
-              <span>Episodes ({episodes.length})</span>
-            </button>
-          )}
-
-          {nextEpisode && onSwitchEpisode && (
-            <button
-              type="button"
-              onClick={() => onSwitchEpisode(nextEpisode)}
-              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-[#16A34A] px-3.5 text-xs font-semibold text-white hover:bg-[#15803D] whitespace-nowrap"
-            >
-              <span>Next Ep</span>
-              <SkipForward className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-      </div>
-
+    <div className="min-h-[100dvh] bg-black text-white lg:space-y-4 lg:pb-10 lg:px-6 lg:pt-4">
       {externalLaunched && (
-        <div className="rounded-xl border border-[#3B82F6]/40 bg-[#1E3A8A]/20 px-4 py-2.5 text-xs text-slate-800 dark:text-blue-200 flex flex-wrap items-center justify-between gap-2">
-          <span>Opening stream in {externalLaunched}... (screen stays awake during playback).</span>
+        <div className="sm:rounded-xl border-b sm:border border-white/15 bg-[#111111] px-4 py-2.5 text-xs text-neutral-200 flex flex-wrap items-center justify-between gap-2">
+          <span>Opening in {externalLaunched}...</span>
           <div className="flex items-center gap-3">
             {activeLink && (
               <button
                 type="button"
-                onClick={() => launchExternalPlayer(prefs.playerType === 'builtin' ? 'mx' : prefs.playerType, activeLink.url)}
-                className="font-semibold underline"
+                onClick={() =>
+                  launchExternalPlayer(
+                    prefs.playerType === 'builtin' ? 'mx' : prefs.playerType,
+                    activeLink.url
+                  )
+                }
+                className="font-semibold text-white underline"
               >
                 Retry {externalLaunched}
               </button>
@@ -247,7 +197,7 @@ export const PlayerPage: React.FC<{
             <button
               type="button"
               onClick={() => setExternalLaunched(null)}
-              className="font-semibold text-slate-900 dark:text-white underline"
+              className="font-semibold text-neutral-300 hover:text-white underline"
             >
               Use Built-in
             </button>
@@ -256,33 +206,51 @@ export const PlayerPage: React.FC<{
       )}
 
       {loading ? (
-        <div className="aspect-video w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] flex flex-col items-center justify-center gap-3">
-          <Loader2 className="h-7 w-7 animate-spin text-[#16A34A] dark:text-[#22C55E]" />
-          <span className="text-sm text-slate-600 dark:text-neutral-300">
+        <div className="flex h-[100dvh] sm:h-auto sm:aspect-video w-full sm:rounded-xl border-0 sm:border sm:border-white/10 bg-black flex-col items-center justify-center gap-3 px-4">
+          <Loader2 className="h-7 w-7 animate-spin text-white" />
+          <span className="text-xs text-neutral-400">
             Resolving servers &amp; stream links...
           </span>
         </div>
       ) : error ? (
-        <ErrorBanner
-          error={error}
-          onRetry={() => void fetchLinks()}
-          onOpenSettings={onOpenSettings}
-        />
-      ) : !activeLink ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-8 text-center space-y-3">
-          <p className="text-sm font-semibold text-slate-900 dark:text-white">
-            No stream links found
-          </p>
-          <p className="text-xs text-slate-500 dark:text-neutral-400">
-            {sourceLabel} returned 0 playable links for this URL.
-          </p>
+        <div className="p-4 sm:p-0 space-y-4">
           <button
             type="button"
-            onClick={() => void fetchLinks()}
-            className="min-h-[44px] rounded-xl bg-[#16A34A] px-5 py-2 text-xs font-semibold text-white hover:bg-[#15803D]"
+            onClick={onBack}
+            aria-label="Back"
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#111111] px-3.5 text-xs font-semibold text-white"
           >
-            Retry
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back</span>
           </button>
+          <ErrorBanner
+            error={error}
+            onRetry={() => void fetchLinks()}
+            onOpenSettings={onOpenSettings}
+          />
+        </div>
+      ) : !activeLink ? (
+        <div className="flex h-[100dvh] sm:h-auto flex-col items-center justify-center gap-3 p-8 text-center">
+          <p className="text-sm font-semibold text-white">No stream links found</p>
+          <p className="text-xs text-neutral-400">
+            {sourceLabel} returned 0 playable links for this URL.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void fetchLinks()}
+              className="min-h-[42px] rounded-lg bg-white px-5 text-xs font-semibold text-black hover:bg-neutral-200"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-h-[42px] rounded-lg border border-white/20 px-5 text-xs font-semibold text-white hover:bg-white/10"
+            >
+              Back
+            </button>
+          </div>
         </div>
       ) : (
         <>
@@ -302,6 +270,11 @@ export const PlayerPage: React.FC<{
             prefs={prefs}
             servers={links}
             activeServerIndex={selectedIndex}
+            episodes={episodes}
+            currentEpisodeUrl={episodeUrl}
+            onSelectEpisode={onSwitchEpisode}
+            onPrevEpisode={prevEpisode && onSwitchEpisode ? () => onSwitchEpisode(prevEpisode) : undefined}
+            onNextEpisode={nextEpisode && onSwitchEpisode ? () => onSwitchEpisode(nextEpisode) : undefined}
             onSelectServer={(idx) => setSelectedIndex(idx)}
             onOpenExternalPicker={() => setPickerOpen(true)}
             onProgress={handleSaveProgress}
@@ -313,12 +286,12 @@ export const PlayerPage: React.FC<{
             onBack={onBack}
           />
 
-          {/* Server Selector Strip */}
+          {/* Server Selector Strip (Desktop / Below Player) */}
           {links.length > 1 && (
-            <section className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-4 space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-neutral-300">
-                <Server className="h-4 w-4 text-[#16A34A] dark:text-[#22C55E]" />
-                <span>Available Servers ({links.length})</span>
+            <section className="hidden sm:block rounded-xl border border-white/10 bg-[#111111] p-4 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-neutral-300">
+                <Server className="h-4 w-4 text-white" />
+                <span>Servers ({links.length})</span>
               </div>
               <div className="flex flex-wrap gap-2">
                 {links.map((lnk, idx) => {
@@ -329,44 +302,13 @@ export const PlayerPage: React.FC<{
                       key={`${lnk.url}-${idx}`}
                       type="button"
                       onClick={() => setSelectedIndex(idx)}
-                      className={`min-h-[40px] rounded-xl px-3.5 text-xs font-semibold transition-colors ${
+                      className={`min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition-colors ${
                         active
-                          ? 'bg-[#16A34A] text-white'
-                          : 'border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] text-slate-800 dark:text-neutral-200 hover:border-[#16A34A]/60'
+                          ? 'bg-white text-black'
+                          : 'border border-white/15 bg-black text-neutral-300 hover:text-white'
                       }`}
                     >
                       {info.serverName} · {info.qualityLabel} · {info.formatLabel}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
-          {/* Episode Switcher */}
-          {showEpisodes && episodes.length > 1 && onSwitchEpisode && (
-            <section className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#121816] p-4 space-y-2.5">
-              <h2 className="text-xs font-semibold text-slate-700 dark:text-neutral-300">
-                Episodes ({episodes.length})
-              </h2>
-              <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3 max-h-60 overflow-y-auto">
-                {episodes.map((ep) => {
-                  const current = ep.url === episodeUrl;
-                  return (
-                    <button
-                      key={ep.url}
-                      type="button"
-                      onClick={() => {
-                        onSwitchEpisode(ep);
-                        setShowEpisodes(false);
-                      }}
-                      className={`min-h-[40px] rounded-xl px-3 text-left text-xs font-medium truncate transition-colors ${
-                        current
-                          ? 'bg-[#16A34A] text-white'
-                          : 'border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#0B0F0E] text-slate-800 dark:text-neutral-200 hover:border-[#16A34A]/60'
-                      }`}
-                    >
-                      {ep.title}
                     </button>
                   );
                 })}
