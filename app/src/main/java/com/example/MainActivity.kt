@@ -300,9 +300,21 @@ fun SpidyStreamAndroidApp(vm: SpidyViewModel = viewModel()) {
                         onSaveProgress = { pos, dur -> vm.saveProgress(pos, dur) },
                         onClose = { vm.closePlayer() },
                         onOpenExternal = { url ->
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            val mxIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                setDataAndType(Uri.parse(url), "video/*")
+                                `package` = "com.mxtech.videoplayer.ad"
                             }
+                            val mxProIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                setDataAndType(Uri.parse(url), "video/*")
+                                `package` = "com.mxtech.videoplayer.pro"
+                            }
+                            val genericIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(Uri.parse(url), "video/*")
+                            }
+                            runCatching { context.startActivity(mxIntent) }
+                                .recoverCatching { context.startActivity(mxProIntent) }
+                                .recoverCatching { context.startActivity(genericIntent) }
+                                .recoverCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                         },
                     )
                 }
@@ -2187,9 +2199,22 @@ private fun ExoPlayerScreen(
             exoPlayer.release()
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             activity?.window?.let { win ->
+                win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 val lp = win.attributes
                 lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                 win.attributes = lp
+            }
+        }
+    }
+
+    // Keep screen on while video is playing or buffering
+    LaunchedEffect(isPlaying, isBuffering, playerError, activity) {
+        val keepAwake = (isPlaying || isBuffering) && playerError == null
+        activity?.window?.let { win ->
+            if (keepAwake) {
+                win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
     }
@@ -2412,6 +2437,7 @@ private fun ExoPlayerScreen(
                 PlayerView(ctx).apply {
                     useController = false
                     resizeMode = resizeModeConst
+                    keepScreenOn = (isPlaying || isBuffering) && playerError == null
                     player = exoPlayer
                 }
             },
@@ -2421,6 +2447,10 @@ private fun ExoPlayerScreen(
                 }
                 if (view.resizeMode != resizeModeConst) {
                     view.resizeMode = resizeModeConst
+                }
+                val shouldKeepAwake = (isPlaying || isBuffering) && playerError == null
+                if (view.keepScreenOn != shouldKeepAwake) {
+                    view.keepScreenOn = shouldKeepAwake
                 }
             },
             modifier = Modifier.fillMaxSize(),

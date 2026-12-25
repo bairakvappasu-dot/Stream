@@ -205,10 +205,26 @@ function normalizePluginEntry(entry: unknown, idx: number, sourceUrl: string): R
   };
 }
 
-async function resolveRepoPayload(raw: unknown, sourceUrl: string): Promise<Repo> {
+async function resolveRepoPayload(
+  raw: unknown,
+  sourceUrl: string,
+  onProgress?: (msg: string) => void
+): Promise<Repo> {
+  const dedupePlugins = (list: RepoPlugin[]): RepoPlugin[] => {
+    const seen = new Set<string>();
+    const out: RepoPlugin[] = [];
+    for (const p of list) {
+      if (!seen.has(p.internalName)) {
+        seen.add(p.internalName);
+        out.push(p);
+      }
+    }
+    return out;
+  };
+
   // Case 1: Direct array of plugins (e.g. plugins.json)
   if (Array.isArray(raw)) {
-    const plugins = raw.map((entry, idx) => normalizePluginEntry(entry, idx, sourceUrl));
+    const plugins = dedupePlugins(raw.map((entry, idx) => normalizePluginEntry(entry, idx, sourceUrl)));
     const hostName = (() => {
       try {
         return new URL(sourceUrl).hostname;
@@ -243,43 +259,79 @@ async function resolveRepoPayload(raw: unknown, sourceUrl: string): Promise<Repo
       name: repoName,
       description: typeof obj.description === 'string' ? obj.description.trim() : undefined,
       manifestVersion,
-      plugins: obj.plugins.map((entry, idx) => normalizePluginEntry(entry, idx, sourceUrl)),
+      plugins: dedupePlugins(
+        obj.plugins.map((entry, idx) => normalizePluginEntry(entry, idx, sourceUrl))
+      ),
     };
   }
 
   // Case 3: CloudStream { pluginLists: ["https://.../plugins.json"] }
   if (Array.isArray(obj.pluginLists) && obj.pluginLists.length > 0) {
-    const listUrls = obj.pluginLists.filter(
-      (u): u is string => typeof u === 'string' && u.trim().startsWith('https://')
-    );
+    const listUrls = obj.pluginLists
+      .filter((u): u is string => typeof u === 'string' && u.trim().startsWith('https://'))
+      .map((u) => u.trim())
+      .slice(0, 8);
     if (listUrls.length === 0) {
       throw new Error('Invalid repo JSON: "pluginLists" contains no valid HTTPS URLs.');
     }
 
     const allPlugins: RepoPlugin[] = [];
-    for (const listUrl of listUrls.slice(0, 8)) {
-      const cleanListUrl = listUrl.trim();
-      const listJson = await fetchJsonWithProxy<unknown>(cleanListUrl);
-      if (Array.isArray(listJson)) {
-        listJson.forEach((entry, idx) => {
-          allPlugins.push(normalizePluginEntry(entry, idx, cleanListUrl));
-        });
-      } else if (
-        listJson &&
-        typeof listJson === 'object' &&
-        Array.isArray((listJson as Record<string, unknown>).plugins)
-      ) {
-        ((listJson as Record<string, unknown>).plugins as unknown[]).forEach((entry, idx) => {
-          allPlugins.push(normalizePluginEntry(entry, idx, cleanListUrl));
-        });
+    let completed = 0;
+    let succeededLists = 0;
+    const batchSize = 3;
+
+    for (let i = 0; i < listUrls.length; i += batchSize) {
+      const batch = listUrls.slice(i, i + batchSize);
+      onProgress?.(`Loading plugin lists (${Math.min(i + batch.length, listUrls.length)}/${listUrls.length})...`);
+      const results = await Promise.allSettled(
+        batch.map((cleanListUrl) =>
+          fetchJsonWithProxy<unknown>(cleanListUrl, { timeoutMs: 5500 }).then((json) => ({
+            cleanListUrl,
+            json,
+          }))
+        )
+      );
+
+      for (const res of results) {
+        completed++;
+        if (res.status !== 'fulfilled') continue;
+        succeededLists++;
+        const { cleanListUrl, json: listJson } = res.value;
+        if (Array.isArray(listJson)) {
+          listJson.forEach((entry, idx) => {
+            try {
+              allPlugins.push(normalizePluginEntry(entry, idx, cleanListUrl));
+            } catch {
+              // skip malformed single plugin entry
+            }
+          });
+        } else if (
+          listJson &&
+          typeof listJson === 'object' &&
+          Array.isArray((listJson as Record<string, unknown>).plugins)
+        ) {
+          ((listJson as Record<string, unknown>).plugins as unknown[]).forEach((entry, idx) => {
+            try {
+              allPlugins.push(normalizePluginEntry(entry, idx, cleanListUrl));
+            } catch {
+              // skip malformed single plugin entry
+            }
+          });
+        }
       }
+      // Yield to browser paint loop between batches
+      await new Promise((r) => setTimeout(r, 0));
+    }
+
+    if (succeededLists === 0 && completed > 0) {
+      throw new Error('Could not load any plugin list URLs from this repository. Try switching proxy in Diagnostics.');
     }
 
     return {
       name: repoName,
       description: typeof obj.description === 'string' ? obj.description.trim() : undefined,
       manifestVersion,
-      plugins: allPlugins,
+      plugins: dedupePlugins(allPlugins),
     };
   }
 
@@ -288,15 +340,20 @@ async function resolveRepoPayload(raw: unknown, sourceUrl: string): Promise<Repo
   );
 }
 
-export async function addRepoByUrl(rawUrl: string): Promise<StoredRepo> {
+export async function addRepoByUrl(
+  rawUrl: string,
+  onProgress?: (msg: string) => void
+): Promise<StoredRepo> {
   const parsedUrl = normalizeRepoInputUrl(rawUrl);
   const urlSafety = inspectUrlSafety(parsedUrl.toString(), 'repo');
   if (!urlSafety.safe) {
     throw new Error(`Security Shield blocked repository: ${urlSafety.issue}`);
   }
-  const rawJson = await fetchJsonWithProxy<unknown>(urlSafety.cleanUrl);
-  const validated = await resolveRepoPayload(rawJson, urlSafety.cleanUrl);
+  onProgress?.('Fetching repository manifest...');
+  const rawJson = await fetchJsonWithProxy<unknown>(urlSafety.cleanUrl, { timeoutMs: 6000 });
+  const validated = await resolveRepoPayload(rawJson, urlSafety.cleanUrl, onProgress);
 
+  onProgress?.(`Saving ${validated.plugins.length} plugins...`);
   const storedRepo: StoredRepo = {
     ...validated,
     name: sanitizeExternalText(validated.name).text || 'Custom Extension Repo',

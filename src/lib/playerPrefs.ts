@@ -14,7 +14,7 @@ export interface PlayerPrefs {
 export const PLAYER_PREFS_STORAGE_KEY = 'spidy_player_prefs_v1';
 
 export const DEFAULT_PLAYER_PREFS: PlayerPrefs = {
-  playerType: 'builtin',
+  playerType: 'mx',
   seekSec: 10,
   holdSpeed: 2,
   bufferSec: 30,

@@ -201,45 +201,110 @@ export async function px(url: string, init: RequestInit = {}): Promise<Response>
   throw new Error('ALL_PROXIES_FAILED');
 }
 
+const DIRECT_CORS_HOSTS = new Set([
+  'raw.githubusercontent.com',
+  'cdn.jsdelivr.net',
+  'api.github.com',
+  'gist.githubusercontent.com',
+]);
+
+const proxyCooldownUntil = new Map<number, number>();
+const PROXY_COOLDOWN_MS = 60_000;
+
+export function isDirectCorsFriendlyHost(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return DIRECT_CORS_HOSTS.has(host) || host.endsWith('.jsdelivr.net');
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchWithProxy(
   url: string,
   init?: RequestInit & { timeoutMs?: number }
 ): Promise<Response> {
-  const { timeoutMs = 8000, ...fetchInit } = init || {};
+  const { timeoutMs = 6000, ...fetchInit } = init || {};
 
-  if (!isDirectMode(activeProxyBase)) {
+  // Fast path: try direct fetch first for known CORS-enabled repo/CDN hosts (avoids 8-24s proxy stalls)
+  const preferDirectFirst = isDirectMode(activeProxyBase) || isDirectCorsFriendlyHost(url);
+  if (preferDirectFirst) {
     try {
-      return await px(url, fetchInit);
-    } catch {
-      // Fallback once to direct CORS fetch (Archive.org, Cinemeta, jsDelivr, GitHub raw)
+      const directRes = await fetchSingle(url, fetchInit, timeoutMs);
+      if (directRes.ok) {
+        return directRes;
+      }
+      if (isDirectMode(activeProxyBase) || directRes.status === 404) {
+        throw new Error(`HTTP ${directRes.status} ${directRes.statusText || 'Request failed'} for ${url}`);
+      }
+    } catch (directErr) {
+      if (directErr instanceof Error && directErr.message.startsWith('HTTP ') && isDirectMode(activeProxyBase)) {
+        throw directErr;
+      }
+      if (isDirectMode(activeProxyBase)) {
+        const reason = directErr instanceof Error ? directErr.message : 'CORS or network failure';
+        throw new ProxyFetchError(
+          `Proxy down, change in Settings (Direct CORS blocked: ${reason})`,
+          url,
+          true
+        );
+      }
     }
   }
 
-  try {
-    const directRes = await fetchSingle(url, fetchInit, timeoutMs);
-    if (directRes.ok) {
-      return directRes;
+  // Try proxies skipping any that recently failed (60s cooldown) with shorter timeout
+  const builders = getActiveProxies();
+  const total = builders.length;
+  const startIdx = getLastWorkingProxyIndex(total);
+  const now = Date.now();
+  const candidateIndexes: number[] = [];
+  for (let offset = 0; offset < total; offset++) {
+    const idx = (startIdx + offset) % total;
+    const cooledUntil = proxyCooldownUntil.get(idx) || 0;
+    if (now >= cooledUntil) {
+      candidateIndexes.push(idx);
     }
-    throw new Error(`HTTP ${directRes.status} ${directRes.statusText || 'Request failed'} for ${url}`);
-  } catch (directErr) {
-    if (directErr instanceof Error && directErr.message.startsWith('HTTP ')) {
-      throw directErr;
+  }
+  const order = candidateIndexes.length > 0 ? candidateIndexes : Array.from({ length: total }, (_, i) => (startIdx + i) % total);
+
+  for (const idx of order) {
+    const proxiedUrl = builders[idx](url);
+    try {
+      const res = await fetchSingle(proxiedUrl, fetchInit, Math.min(timeoutMs, 5500));
+      if (res.ok) {
+        proxyCooldownUntil.delete(idx);
+        setLastWorkingProxyIndex(idx);
+        return res;
+      }
+      proxyCooldownUntil.set(idx, Date.now() + PROXY_COOLDOWN_MS);
+    } catch {
+      proxyCooldownUntil.set(idx, Date.now() + PROXY_COOLDOWN_MS);
     }
-    const reason =
-      directErr instanceof Error ? directErr.message : 'CORS or network failure';
-    if (isDirectMode(activeProxyBase)) {
+  }
+
+  // Final fallback direct attempt if we didn't already try direct first
+  if (!preferDirectFirst) {
+    try {
+      const directRes = await fetchSingle(url, fetchInit, timeoutMs);
+      if (directRes.ok) {
+        return directRes;
+      }
+      throw new Error(`HTTP ${directRes.status} ${directRes.statusText || 'Request failed'} for ${url}`);
+    } catch (directErr) {
+      if (directErr instanceof Error && directErr.message.startsWith('HTTP ')) {
+        throw directErr;
+      }
+      const reason =
+        directErr instanceof Error ? directErr.message : 'CORS or network failure';
       throw new ProxyFetchError(
-        `Proxy down, change in Settings (Direct CORS blocked: ${reason})`,
+        `ALL_PROXIES_FAILED (${reason})`,
         url,
         true
       );
     }
-    throw new ProxyFetchError(
-      `ALL_PROXIES_FAILED (${reason})`,
-      url,
-      true
-    );
   }
+
+  throw new ProxyFetchError(`ALL_PROXIES_FAILED for ${url}`, url, true);
 }
 
 export async function fetchJsonWithProxy<T = unknown>(

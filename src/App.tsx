@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  Bookmark,
+  Download,
+  Folder,
   Home,
   Moon,
   Search,
   Settings,
-  ShieldCheck,
   Sun,
   X,
 } from 'lucide-react';
@@ -27,6 +27,7 @@ import {
 } from '@/lib/playerPreferences';
 import { onPluginAutoDisabled, resolveEnabledProviders } from '@/lib/plugins';
 import { runFullSafetyScanAndHeal } from '@/lib/securityGuard';
+import { isTorrentOrMagnet } from '@/lib/torrent';
 import type {
   HistoryEntry,
   InstalledPlugin,
@@ -40,13 +41,17 @@ import { SearchPage } from '@/pages/SearchPage';
 import { DetailsPage } from '@/pages/DetailsPage';
 import { PlayerPage } from '@/pages/PlayerPage';
 import { LibraryPage } from '@/pages/LibraryPage';
+import { TorrentPage } from '@/pages/TorrentPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import spidyLogo from '@/assets/images/spidy_stream_logo_1797159245902.jpg';
+
+type TopTab = 'home' | 'search' | 'library' | 'torrent' | 'settings';
 
 type RouteState =
   | { page: 'home' }
   | { page: 'search' }
   | { page: 'library' }
+  | { page: 'torrent'; prefill?: string }
   | { page: 'settings' }
   | { page: 'details'; provider: Provider; item: MediaItem }
   | {
@@ -65,7 +70,7 @@ type RouteState =
 function readInitialTab(): RouteState {
   if (typeof window === 'undefined') return { page: 'home' };
   const h = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-  if (h === 'search' || h === 'library' || h === 'settings' || h === 'home') {
+  if (h === 'search' || h === 'library' || h === 'torrent' || h === 'settings' || h === 'home') {
     return { page: h };
   }
   return { page: 'home' };
@@ -145,7 +150,13 @@ export function App() {
   useEffect(() => {
     const onHashChange = () => {
       const h = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-      if (h === 'home' || h === 'search' || h === 'library' || h === 'settings') {
+      if (
+        h === 'home' ||
+        h === 'search' ||
+        h === 'library' ||
+        h === 'torrent' ||
+        h === 'settings'
+      ) {
         setRouteStack([{ page: h }]);
       }
     };
@@ -165,9 +176,13 @@ export function App() {
     setRouteStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : [{ page: 'home' }]));
   };
 
-  const switchTopTab = (tab: 'home' | 'search' | 'library' | 'settings') => {
+  const switchTopTab = (tab: TopTab, prefill?: string) => {
     if (typeof window !== 'undefined') {
       window.location.hash = `#/${tab}`;
+    }
+    if (tab === 'torrent') {
+      setRouteStack([{ page: 'torrent', prefill }]);
+      return;
     }
     setRouteStack([{ page: tab }]);
   };
@@ -212,6 +227,10 @@ export function App() {
   };
 
   const handlePlayDirectStream = (rawUrl: string, customTitle?: string) => {
+    if (isTorrentOrMagnet(rawUrl)) {
+      switchTopTab('torrent', rawUrl.trim());
+      return;
+    }
     const cleanUrl = validateDirectStreamUrl(rawUrl);
     let derivedName = customTitle?.trim() || '';
     if (!derivedName) {
@@ -281,21 +300,27 @@ export function App() {
     });
   };
 
+  const isFullBleedHome = activeRoute.page === 'home';
+
   return (
-    <div className="min-h-screen bg-[#F6F8F7] text-slate-900 dark:bg-[#0B0F0E] dark:text-[#F2F5F4] flex flex-col transition-colors duration-200">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 h-12 md:h-14 border-b border-slate-200 dark:border-white/10 bg-white/95 dark:bg-[#0B0F0E]/95 backdrop-blur-md">
+    <div className="min-h-screen bg-[#F6F8F7] text-slate-900 dark:bg-[#000000] dark:text-white flex flex-col transition-colors duration-200">
+      {/* Desktop Minimal Header (hidden on mobile Home so hero banner is full-bleed like screenshot) */}
+      <header
+        className={`${
+          isFullBleedHome ? 'hidden md:block' : 'block'
+        } sticky top-0 z-30 h-13 border-b border-slate-200/80 dark:border-white/[0.07] bg-white/95 dark:bg-[#000000]/90 backdrop-blur-md`}
+      >
         <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
           <button
             type="button"
             onClick={() => switchTopTab('home')}
-            className="flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
           >
             <img
               src={spidyLogo}
               alt="SPIDY STREAM"
               referrerPolicy="no-referrer"
-              className="h-8 w-8 rounded-lg border border-[#16A34A]/40 object-cover shrink-0"
+              className="h-7 w-7 rounded-lg object-cover shrink-0 border border-white/10"
             />
             <span>SPIDY STREAM</span>
           </button>
@@ -306,6 +331,7 @@ export function App() {
                 { id: 'home', label: 'Home' },
                 { id: 'search', label: 'Search' },
                 { id: 'library', label: 'Library' },
+                { id: 'torrent', label: 'Magnet' },
                 { id: 'settings', label: 'Settings' },
               ] as const
             ).map((navItem) => {
@@ -317,7 +343,7 @@ export function App() {
                   data-testid={`nav-${navItem.id}`}
                   onClick={() => switchTopTab(navItem.id)}
                   className={`whitespace-nowrap shrink-0 transition-colors hover:text-slate-950 dark:hover:text-white ${
-                    active ? 'text-[#15803D] dark:text-[#22C55E] underline underline-offset-8' : ''
+                    active ? 'text-[#2563EB] dark:text-[#60A5FA] font-semibold' : ''
                   }`}
                 >
                   {navItem.label}
@@ -333,39 +359,28 @@ export function App() {
               onClick={() => void handleToggleQuickTheme()}
               aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               title={isDark ? 'Light Mode' : 'Dark Mode'}
-              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#121816] text-slate-700 dark:text-neutral-200 hover:border-[#16A34A]/60 transition-colors shrink-0"
+              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#141414] text-slate-700 dark:text-neutral-200 hover:border-[#3B82F6]/60 transition-colors shrink-0"
             >
-              {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-slate-700" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => switchTopTab('settings')}
-              aria-label="Security Shield"
-              title="Security Shield & Auto-Heal"
-              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/10 bg-[#EDF2EF] dark:bg-[#121816] text-[#15803D] dark:text-[#22C55E] hover:border-[#16A34A]/60 transition-colors shrink-0"
-            >
-              <ShieldCheck className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => switchTopTab('settings')}
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#16A34A] px-3.5 text-xs font-semibold text-white hover:bg-[#15803D] transition-colors whitespace-nowrap shrink-0"
-            >
-              <Settings className="h-3.5 w-3.5" />
-              <span>Settings</span>
+              {isDark ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4 text-slate-700" />}
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-20 sm:px-6 md:pb-10">
+      <main
+        className={
+          isFullBleedHome
+            ? 'w-full flex-1'
+            : 'mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-20 sm:px-6 md:pb-10'
+        }
+      >
         {disabledToast && (
           <div
             role="status"
-            className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200"
+            className={`${
+              isFullBleedHome ? 'mx-4 mt-3 max-w-7xl md:mx-auto' : ''
+            } mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200`}
           >
             <div className="flex items-center gap-2 min-w-0">
               <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
@@ -383,8 +398,8 @@ export function App() {
         )}
 
         {booting ? (
-          <div className="py-12 text-center text-sm text-slate-500 dark:text-neutral-400">
-            Loading extensions &amp; settings...
+          <div className="py-16 text-center text-sm text-slate-500 dark:text-neutral-500">
+            Loading...
           </div>
         ) : activeRoute.page === 'home' ? (
           <HomePage
@@ -398,6 +413,8 @@ export function App() {
             onOpenDetails={handleOpenDetails}
             onResumeHistory={handleResumeHistory}
             onPlayDirectStream={handlePlayDirectStream}
+            onOpenSearch={() => switchTopTab('search')}
+            onOpenTorrent={(prefill) => switchTopTab('torrent', prefill)}
             onOpenSettings={() => switchTopTab('settings')}
           />
         ) : activeRoute.page === 'search' ? (
@@ -413,12 +430,25 @@ export function App() {
             onOpenDetails={handleOpenDetails}
             onResumeHistory={handleResumeHistory}
           />
+        ) : activeRoute.page === 'torrent' ? (
+          <TorrentPage
+            initialInput={activeRoute.prefill}
+            onConsumeInitialInput={() =>
+              setRouteStack((prev) =>
+                prev.map((r, i) =>
+                  i === prev.length - 1 && r.page === 'torrent' ? { page: 'torrent' } : r
+                )
+              )
+            }
+            onPlayStreamUrl={handlePlayDirectStream}
+          />
         ) : activeRoute.page === 'settings' ? (
           <SettingsPage
             appSettings={appSettings}
             onSettingsChange={setAppSettings}
             onPluginsChanged={reloadProviders}
             onPlayDirectStream={handlePlayDirectStream}
+            onOpenTorrent={(prefill) => switchTopTab('torrent', prefill)}
           />
         ) : activeRoute.page === 'details' ? (
           <DetailsPage
@@ -446,14 +476,15 @@ export function App() {
         )}
       </main>
 
-      {/* Mobile Fixed Bottom Navigation */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 h-14 pb-safe border-t border-slate-200 dark:border-white/10 bg-white/95 dark:bg-[#0B0F0E]/95 backdrop-blur-md md:hidden">
-        <div className="grid h-full grid-cols-4 items-center">
+      {/* Mobile 5-Icon Minimal Bottom Navigation Bar (matching attached CloudStream screenshot) */}
+      <nav className="fixed bottom-0 inset-x-0 z-40 h-15 pb-safe border-t border-slate-200 dark:border-white/[0.06] bg-white/95 dark:bg-[#0B0B0D]/95 backdrop-blur-md md:hidden">
+        <div className="grid h-full grid-cols-5 items-center px-1">
           {(
             [
               { id: 'home', label: 'Home', icon: Home },
               { id: 'search', label: 'Search', icon: Search },
-              { id: 'library', label: 'Library', icon: Bookmark },
+              { id: 'library', label: 'Library', icon: Folder },
+              { id: 'torrent', label: 'Magnet', icon: Download },
               { id: 'settings', label: 'Settings', icon: Settings },
             ] as const
           ).map((tab) => {
@@ -463,13 +494,19 @@ export function App() {
               <button
                 key={tab.id}
                 type="button"
+                aria-label={tab.label}
                 onClick={() => switchTopTab(tab.id)}
-                className={`flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
-                  active ? 'text-[#15803D] dark:text-[#22C55E]' : 'text-slate-500 dark:text-neutral-400'
-                }`}
+                className="flex h-full items-center justify-center"
               >
-                <Icon className="h-5 w-5" />
-                <span>{tab.label}</span>
+                <div
+                  className={`flex h-9 w-12 items-center justify-center rounded-full transition-colors ${
+                    active
+                      ? 'bg-blue-600/15 text-[#2563EB] dark:bg-[#172554]/85 dark:text-[#60A5FA]'
+                      : 'text-slate-500 dark:text-neutral-300'
+                  }`}
+                >
+                  <Icon className="h-5 w-5" />
+                </div>
               </button>
             );
           })}

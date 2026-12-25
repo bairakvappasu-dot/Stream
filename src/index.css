@@ -12,9 +12,9 @@
   }
 
   .dark {
-    --bg-base: #0B0F0E;
-    --bg-surface: #121816;
-    --bg-elevated: #19221F;
+    --bg-base: #000000;
+    --bg-surface: #121212;
+    --bg-elevated: #1C1C1E;
     --border-hairline: rgba(255, 255, 255, 0.08);
   }
 

@@ -17,6 +17,7 @@ import {
   Server,
   SlidersHorizontal,
   Subtitles,
+  Sun,
   Unlock,
   Upload,
   Volume2,
@@ -165,6 +166,8 @@ export const Player: React.FC<PlayerProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [holdingBadge, setHoldingBadge] = useState(false);
   const [hudNotice, setHudNotice] = useState<string | null>(null);
+  const [gestureBar, setGestureBar] = useState<null | { kind: 'brightness' | 'volume'; pct: number }>(null);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
 
   const [useProxyMode, setUseProxyMode] = useState(false);
   const [fatalError, setFatalError] = useState<string | null>(null);
@@ -294,6 +297,68 @@ export const Player: React.FC<PlayerProps> = ({
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
+
+  // Screen Wake Lock: keep display awake while video is actively playing
+  useEffect(() => {
+    let cancelled = false;
+    type WakeLockNav = Navigator & {
+      wakeLock?: {
+        request: (type: 'screen') => Promise<{ release: () => Promise<void> }>;
+      };
+    };
+
+    const releaseWakeLock = async () => {
+      const current = wakeLockRef.current;
+      wakeLockRef.current = null;
+      if (current) {
+        try {
+          await current.release();
+        } catch {
+          // ignore already-released wake lock
+        }
+      }
+    };
+
+    const requestWakeLock = async () => {
+      if (cancelled || typeof navigator === 'undefined') return;
+      const wl = (navigator as WakeLockNav).wakeLock;
+      if (!wl || wakeLockRef.current) return;
+      try {
+        const sentinel = await wl.request('screen');
+        if (cancelled) {
+          await sentinel.release().catch(() => {});
+          return;
+        }
+        wakeLockRef.current = sentinel;
+      } catch {
+        // unsupported / low battery / document hidden
+      }
+    };
+
+    if (playing && !fatalError) {
+      void requestWakeLock();
+    } else {
+      void releaseWakeLock();
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        const v = videoRef.current;
+        if (v && !v.paused && !v.ended && !fatalError) {
+          void requestWakeLock();
+        }
+      } else {
+        void releaseWakeLock();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      void releaseWakeLock();
+    };
+  }, [playing, fatalError]);
 
   // Attach hls.js or native <video>
   useEffect(() => {
@@ -712,6 +777,7 @@ export const Player: React.FC<PlayerProps> = ({
         Math.min(1.5, Math.round((d.baseBrightness + (-dy / Math.max(160, rect.height))) * 100) / 100)
       );
       setBrightness(nextB);
+      setGestureBar({ kind: 'brightness', pct: Math.round(((nextB - 0.35) / (1.5 - 0.35)) * 100) });
       flashNotice(`Brightness ${Math.round(nextB * 100)}%`);
     } else if (d.mode === 'volume') {
       const nextV = Math.max(
@@ -724,6 +790,7 @@ export const Player: React.FC<PlayerProps> = ({
         videoRef.current.volume = nextV;
         videoRef.current.muted = nextV === 0;
       }
+      setGestureBar({ kind: 'volume', pct: Math.round(nextV * 100) });
       flashNotice(`Volume ${Math.round(nextV * 100)}%`);
     }
   };
@@ -731,6 +798,7 @@ export const Player: React.FC<PlayerProps> = ({
   const handleStagePointerUp = () => {
     endLongPressSpeed();
     dragRef.current = null;
+    setGestureBar(null);
   };
 
   const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -919,19 +987,45 @@ export const Player: React.FC<PlayerProps> = ({
           ))}
         </video>
 
+        {/* MX-Style Slim Edge Brightness / Volume Indicator */}
+        {gestureBar && (
+          <div
+            className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2 rounded-2xl bg-black/75 px-2 py-3 backdrop-blur-md border border-white/10 ${
+              gestureBar.kind === 'brightness' ? 'left-4' : 'right-4'
+            }`}
+          >
+            {gestureBar.kind === 'brightness' ? (
+              <Sun className="h-4 w-4 text-amber-300" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-[#60A5FA]" />
+            )}
+            <div className="h-24 w-1.5 overflow-hidden rounded-full bg-white/20 flex flex-col justify-end">
+              <div
+                className={`w-full rounded-full transition-all duration-75 ${
+                  gestureBar.kind === 'brightness' ? 'bg-amber-300' : 'bg-[#3B82F6]'
+                }`}
+                style={{ height: `${Math.max(4, Math.min(100, gestureBar.pct))}%` }}
+              />
+            </div>
+            <span className="text-[10px] font-mono-tabular font-semibold text-white">
+              {Math.max(0, Math.min(100, gestureBar.pct))}%
+            </span>
+          </div>
+        )}
+
         {/* 2x Long-Press Speed Badge */}
         {holdingBadge && (
           <div
             data-testid="player-hold-speed-badge"
-            className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 rounded-full border border-[#22C55E]/50 bg-black/85 px-4 py-1.5 text-xs font-mono-tabular font-bold text-[#22C55E] backdrop-blur-md"
+            className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 rounded-full border border-[#60A5FA]/50 bg-black/85 px-4 py-1.5 text-xs font-mono-tabular font-bold text-[#60A5FA] backdrop-blur-md"
           >
             {prefs.holdSpeed}x Speed
           </div>
         )}
 
         {/* Gesture / Volume / Brightness / Seek Badge */}
-        {hudNotice && !holdingBadge && (
-          <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[#22C55E]/40 bg-black/80 px-4 py-2 text-sm font-mono-tabular font-bold text-[#22C55E]">
+        {hudNotice && !holdingBadge && !gestureBar && (
+          <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-white/20 bg-black/80 px-4 py-2 text-sm font-mono-tabular font-bold text-white">
             {hudNotice}
           </div>
         )}
@@ -940,7 +1034,7 @@ export const Player: React.FC<PlayerProps> = ({
         {buffering && !fatalError && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <div className="rounded-full bg-black/65 p-3 backdrop-blur-sm">
-              <Loader2 className="h-7 w-7 animate-spin text-[#22C55E]" />
+              <Loader2 className="h-7 w-7 animate-spin text-[#60A5FA]" />
             </div>
           </div>
         )}
@@ -1055,14 +1149,14 @@ export const Player: React.FC<PlayerProps> = ({
                     onBack();
                   }}
                   aria-label="Back"
-                  className="min-h-[32px] min-w-[32px] sm:min-h-[40px] sm:min-w-[40px] inline-flex items-center justify-center rounded-xl bg-black/60 border border-white/15 text-white hover:border-[#22C55E] shrink-0"
+                  className="min-h-[32px] min-w-[32px] sm:min-h-[40px] sm:min-w-[40px] inline-flex items-center justify-center rounded-xl bg-black/60 border border-white/15 text-white hover:border-[#60A5FA] shrink-0"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </button>
                 <div className="min-w-0">
                   <p className="truncate text-xs sm:text-sm font-semibold text-white">{title}</p>
-                  <p className="truncate text-[10px] sm:text-[11px] font-mono-tabular text-[#22C55E]">
-                    {subtitle || (useProxyMode ? 'Via Proxy' : 'Direct')}
+                  <p className="truncate text-[10px] sm:text-[11px] font-mono-tabular text-[#60A5FA]">
+                    {subtitle || (useProxyMode ? 'Via Proxy' : 'HW / Direct')}
                   </p>
                 </div>
               </div>
@@ -1073,9 +1167,9 @@ export const Player: React.FC<PlayerProps> = ({
                     type="button"
                     onClick={() => setActiveMenu((m) => (m === 'servers' ? null : 'servers'))}
                     aria-label="Servers"
-                    className="min-h-[32px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-black/60 border border-white/15 px-2 sm:px-2.5 text-xs font-semibold text-white hover:border-[#22C55E]"
+                    className="min-h-[32px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-black/60 border border-white/15 px-2 sm:px-2.5 text-xs font-semibold text-white hover:border-[#60A5FA]"
                   >
-                    <Server className="h-3.5 w-3.5 text-[#22C55E]" />
+                    <Server className="h-3.5 w-3.5 text-[#60A5FA]" />
                     <span className="hidden sm:inline">Servers ({servers.length})</span>
                   </button>
                 )}
@@ -1084,11 +1178,12 @@ export const Player: React.FC<PlayerProps> = ({
                   <button
                     type="button"
                     onClick={onOpenExternalPicker}
-                    aria-label="External player"
-                    title="Open in External Player"
-                    className="min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-xl bg-black/60 border border-white/15 text-white hover:border-[#22C55E]"
+                    aria-label="Open in MX Player or external app"
+                    title="Open in MX Player / External"
+                    className="min-h-[32px] sm:min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-[#2563EB]/90 border border-[#60A5FA]/40 px-2 sm:px-2.5 text-[11px] font-semibold text-white hover:bg-[#1D4ED8]"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">MX</span>
                   </button>
                 )}
 
@@ -1100,7 +1195,7 @@ export const Player: React.FC<PlayerProps> = ({
                   }}
                   aria-label="Lock"
                   title="Lock Screen"
-                  className="min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-xl bg-black/60 border border-white/15 text-white hover:border-[#22C55E]"
+                  className="min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-xl bg-black/60 border border-white/15 text-white hover:border-[#60A5FA]"
                 >
                   <Lock className="h-3.5 w-3.5" />
                 </button>
@@ -1117,7 +1212,7 @@ export const Player: React.FC<PlayerProps> = ({
                   type="button"
                   onClick={togglePlayPause}
                   aria-label={playing ? 'Pause' : 'Play'}
-                  className="flex h-11 w-11 sm:h-16 sm:w-16 items-center justify-center rounded-full bg-[#16A34A]/95 text-white hover:bg-[#15803D] shadow-xl"
+                  className="flex h-12 w-12 sm:h-16 sm:w-16 items-center justify-center rounded-full bg-white/90 text-black hover:bg-white shadow-xl transition-transform active:scale-95"
                 >
                   {playing ? (
                     <Pause className="h-5 w-5 sm:h-7 sm:w-7 fill-current" />
@@ -1153,7 +1248,7 @@ export const Player: React.FC<PlayerProps> = ({
                   }}
                   onMouseUp={() => setScrubValue(null)}
                   onTouchEnd={() => setScrubValue(null)}
-                  className="h-1.5 flex-1 cursor-pointer accent-[#22C55E]"
+                  className="h-1.5 flex-1 cursor-pointer accent-[#3B82F6]"
                 />
                 <span className="w-10 sm:w-11 shrink-0">{formatClock(duration)}</span>
               </div>

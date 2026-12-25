@@ -114,7 +114,7 @@ export const PlayerPage: React.FC<{
 
       if (currentPrefs.playerType !== 'builtin' && isMobileBrowser()) {
         launchExternalPlayer(currentPrefs.playerType, directStreamUrl);
-        setExternalLaunched(currentPrefs.playerType.toUpperCase());
+        setExternalLaunched(currentPrefs.playerType === 'mx' ? 'MX Player' : currentPrefs.playerType.toUpperCase());
       }
       return;
     }
@@ -143,7 +143,7 @@ export const PlayerPage: React.FC<{
       const chosenLink = fetchedLinks[chosenIdx];
       if (chosenLink && currentPrefs.playerType !== 'builtin' && isMobileBrowser()) {
         launchExternalPlayer(currentPrefs.playerType, chosenLink.url);
-        setExternalLaunched(currentPrefs.playerType.toUpperCase());
+        setExternalLaunched(currentPrefs.playerType === 'mx' ? 'MX Player' : currentPrefs.playerType.toUpperCase());
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -232,15 +232,26 @@ export const PlayerPage: React.FC<{
       </div>
 
       {externalLaunched && (
-        <div className="rounded-xl border border-[#16A34A]/40 bg-[#16A34A]/10 px-4 py-2.5 text-xs text-slate-800 dark:text-emerald-200 flex items-center justify-between gap-2">
-          <span>Sent stream intent to external player ({externalLaunched}).</span>
-          <button
-            type="button"
-            onClick={() => setExternalLaunched(null)}
-            className="font-semibold underline"
-          >
-            Use Built-in
-          </button>
+        <div className="rounded-xl border border-[#3B82F6]/40 bg-[#1E3A8A]/20 px-4 py-2.5 text-xs text-slate-800 dark:text-blue-200 flex flex-wrap items-center justify-between gap-2">
+          <span>Opening stream in {externalLaunched}... (screen stays awake during playback).</span>
+          <div className="flex items-center gap-3">
+            {activeLink && (
+              <button
+                type="button"
+                onClick={() => launchExternalPlayer(prefs.playerType === 'builtin' ? 'mx' : prefs.playerType, activeLink.url)}
+                className="font-semibold underline"
+              >
+                Retry {externalLaunched}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setExternalLaunched(null)}
+              className="font-semibold text-slate-900 dark:text-white underline"
+            >
+              Use Built-in
+            </button>
+          </div>
         </div>
       )}
 
