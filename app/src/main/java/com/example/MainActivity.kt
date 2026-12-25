@@ -21,6 +21,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,6 +74,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
@@ -83,10 +87,12 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -140,6 +146,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -195,35 +202,69 @@ private data class SpidyPalette(
 
 private val DarkPalette = SpidyPalette(
     isDark = true,
-    bg = Color(0xFF0A0D0C),
-    card = Color(0xFF121816),
-    elevated = Color(0xFF1A221F),
+    bg = Color(0xFF000000),
+    card = Color(0xFF111111),
+    elevated = Color(0xFF1A1A1A),
     text = Color.White,
-    muted = Color(0xFF9CA3AF),
-    accent = Color(0xFF16A34A),
-    accentBright = Color(0xFF22C55E),
-    divider = Color.White.copy(alpha = 0.08f),
-    danger = Color(0xFFF87171),
-    successBg = Color(0xFF0E2A19),
-    errorBg = Color(0xFF3F1518),
-    posterPlaceholder = Color(0xFF18201D),
+    muted = Color(0xFFA3A3A3),
+    accent = Color.White,
+    accentBright = Color.White,
+    divider = Color.White.copy(alpha = 0.12f),
+    danger = Color(0xFFE5E5E5),
+    successBg = Color(0xFF1A1A1A),
+    errorBg = Color(0xFF1A1A1A),
+    posterPlaceholder = Color(0xFF141414),
 )
 
 private val LightPalette = SpidyPalette(
     isDark = false,
-    bg = Color(0xFFF5F7F6),
-    card = Color(0xFFFFFFFF),
-    elevated = Color(0xFFE9EFEC),
-    text = Color(0xFF0F1714),
-    muted = Color(0xFF4B5563),
-    accent = Color(0xFF16A34A),
-    accentBright = Color(0xFF15803D),
-    divider = Color.Black.copy(alpha = 0.08f),
-    danger = Color(0xFFDC2626),
-    successBg = Color(0xFFDCFCE7),
-    errorBg = Color(0xFFFEE2E2),
-    posterPlaceholder = Color(0xFFE2E8E5),
+    bg = Color(0xFFFFFFFF),
+    card = Color(0xFFF5F5F5),
+    elevated = Color(0xFFEBEBEB),
+    text = Color.Black,
+    muted = Color(0xFF525252),
+    accent = Color.Black,
+    accentBright = Color.Black,
+    divider = Color.Black.copy(alpha = 0.12f),
+    danger = Color(0xFF262626),
+    successBg = Color(0xFFEBEBEB),
+    errorBg = Color(0xFFEBEBEB),
+    posterPlaceholder = Color(0xFFE5E5E5),
 )
+
+private fun accentContentColor(palette: SpidyPalette): Color =
+    if (palette.isDark) Color.Black else Color.White
+
+private fun isMagnetOrTorrent(rawUrl: String): Boolean {
+    val clean = rawUrl.trim().lowercase()
+    val withoutQuery = clean.substringBefore("?").substringBefore("#")
+    return clean.startsWith("magnet:") || withoutQuery.endsWith(".torrent")
+}
+
+private fun launchStreamOrTorrent(
+    context: Context,
+    vm: SpidyViewModel,
+    rawUrl: String,
+    title: String = "",
+) {
+    val clean = rawUrl.trim()
+    if (clean.isBlank()) return
+    if (isMagnetOrTorrent(clean)) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(clean)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val opened = runCatching { context.startActivity(intent) }.isSuccess
+        if (!opened) {
+            android.widget.Toast.makeText(
+                context,
+                "Install TorrServe MatriX or a torrent player (Flud/LibreTorrent) to open magnet/.torrent links.",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
+    } else {
+        vm.playDirectUrl(clean, title)
+    }
+}
 
 private val LocalSpidyPalette = staticCompositionLocalOf { DarkPalette }
 
@@ -385,7 +426,7 @@ fun SpidyStreamAndroidApp(vm: SpidyViewModel = viewModel()) {
                                 Icon(
                                     imageVector = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
                                     contentDescription = if (isDark) "Switch to Light Mode" else "Switch to Dark Mode",
-                                    tint = if (isDark) Color(0xFFFBBF24) else palette.text,
+                                    tint = palette.text,
                                 )
                             }
                             IconButton(onClick = { showDirectUrlDialog = true }) {
@@ -508,7 +549,7 @@ fun SpidyStreamAndroidApp(vm: SpidyViewModel = viewModel()) {
                     confirmButton = {
                         Button(
                             onClick = { vm.runSafetyCheckAndHeal() },
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = accentContentColor(palette)),
                         ) {
                             Text("Rescan")
                         }
@@ -527,18 +568,18 @@ fun SpidyStreamAndroidApp(vm: SpidyViewModel = viewModel()) {
                     containerColor = palette.card,
                     titleContentColor = palette.text,
                     textContentColor = palette.text,
-                    title = { Text("Play Network Stream URL") },
+                    title = { Text("Play Stream / Magnet / Torrent") },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                "Play any direct HTTP/HTTPS video stream (.m3u8, .mp4, .mpd) with full Audio Track, Speed, Volume Boost & Gesture controls.",
+                                "Paste an HTTP/HTTPS stream (.m3u8, .mp4, .mpd), magnet:? link, or .torrent URL. Magnet & torrent links open directly in TorrServe or your installed torrent player.",
                                 color = palette.muted,
                                 fontSize = 12.sp,
                             )
                             OutlinedTextField(
                                 value = directUrlInput,
                                 onValueChange = { directUrlInput = it },
-                                placeholder = { Text("https://.../playlist.m3u8 or video.mp4", fontSize = 12.sp) },
+                                placeholder = { Text("https://.../.m3u8 or magnet:?xt=urn:btih:...", fontSize = 12.sp) },
                                 singleLine = true,
                                 colors = themedTextFieldColors(palette),
                                 modifier = Modifier.fillMaxWidth(),
@@ -561,12 +602,12 @@ fun SpidyStreamAndroidApp(vm: SpidyViewModel = viewModel()) {
                                 showDirectUrlDialog = false
                                 directUrlInput = ""
                                 directTitleInput = ""
-                                vm.playDirectUrl(u, t)
+                                launchStreamOrTorrent(context, vm, u, t)
                             },
                             enabled = directUrlInput.isNotBlank(),
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = accentContentColor(palette)),
                         ) {
-                            Text("Play Now")
+                            Text(if (isMagnetOrTorrent(directUrlInput)) "Open Torrent" else "Play Now")
                         }
                     },
                     dismissButton = {
@@ -608,7 +649,7 @@ fun SpidyStreamAndroidApp(vm: SpidyViewModel = viewModel()) {
                                 repoUrlInput = ""
                                 showAddRepoDialog = false
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = accentContentColor(palette)),
                         ) {
                             Text("Add Repo")
                         }
@@ -647,7 +688,7 @@ private fun navBarColors(palette: SpidyPalette) = NavigationBarItemDefaults.colo
 @Composable
 private fun chipColors(palette: SpidyPalette, elevated: Boolean = false) = FilterChipDefaults.filterChipColors(
     selectedContainerColor = palette.accent,
-    selectedLabelColor = Color.White,
+    selectedLabelColor = accentContentColor(palette),
     containerColor = if (elevated) palette.elevated else palette.card,
     labelColor = palette.text,
 )
@@ -659,6 +700,8 @@ private fun HomeTabScreen(
     onOpenPlayUrl: () -> Unit,
 ) {
     val palette = LocalSpidyPalette.current
+    var showPluginSheet by remember { mutableStateOf(false) }
+
     if (vm.providers.isEmpty()) {
         Box(
             modifier = Modifier
@@ -689,29 +732,33 @@ private fun HomeTabScreen(
                         fontSize = 17.sp,
                     )
                     Text(
-                        text = "Only content from repositories and .cs3 plugins you install appears here — or play any direct .m3u8/.mp4 network stream.",
+                        text = "Only content from repositories and .cs3 plugins you install appears here — or play any direct .m3u8/.mp4/magnet link.",
                         color = palette.muted,
                         fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = { vm.selectTab(MainTab.EXTENSIONS) },
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = accentContentColor(palette),
+                            ),
                         ) {
                             Text("Extensions")
                         }
                         OutlinedButton(onClick = onOpenAddRepo) {
-                            Text("Add Repo", color = palette.accentBright)
+                            Text("Add Repo", color = palette.text)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onOpenPlayUrl) {
-                            Icon(Icons.Default.Link, contentDescription = null, tint = palette.accentBright, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Link, contentDescription = null, tint = palette.text, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Play URL", color = palette.text, fontSize = 12.sp)
+                            Text("Play URL / Magnet", color = palette.text, fontSize = 12.sp)
                         }
                         TextButton(onClick = { vm.selectTab(MainTab.SETTINGS) }) {
-                            Icon(Icons.Default.Settings, contentDescription = null, tint = palette.accentBright, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Settings, contentDescription = null, tint = palette.text, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Settings", color = palette.text, fontSize = 12.sp)
                         }
@@ -722,106 +769,70 @@ private fun HomeTabScreen(
         return
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, start = 12.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LazyRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    itemsIndexed(vm.providers) { idx, prov ->
-                        FilterChip(
-                            selected = idx == vm.activeProviderIndex,
-                            onClick = { vm.selectProvider(idx) },
-                            label = {
-                                Text(
-                                    text = prov.name,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            colors = chipColors(palette),
-                        )
-                    }
-                }
-                IconButton(onClick = onOpenPlayUrl) {
-                    Icon(Icons.Default.Link, contentDescription = "Play Stream URL", tint = palette.accentBright)
-                }
-                IconButton(onClick = { vm.loadHome(page = 1, forceRefresh = true) }) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = palette.accentBright)
-                }
-                IconButton(onClick = { vm.selectTab(MainTab.SETTINGS) }) {
-                    Icon(Icons.Default.Settings, contentDescription = "Settings", tint = palette.text)
-                }
-            }
-        }
-
-        if (vm.errorMessage != null) {
-            item {
-                Text(
-                    text = vm.errorMessage ?: "",
-                    color = palette.danger,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-        }
-
-        if (vm.history.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (vm.errorMessage != null) {
+                item {
                     Text(
-                        text = "Continue Watching",
-                        color = palette.text,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        modifier = Modifier.padding(horizontal = 14.dp),
+                        text = vm.errorMessage ?: "",
+                        color = palette.muted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp),
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(vm.history.take(10), key = { it.mediaUrl }) { entry ->
-                            Surface(
-                                color = palette.card,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .width(190.dp)
-                                    .clickable { vm.resumeHistory(entry) },
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(
-                                        text = entry.title,
-                                        color = palette.text,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = entry.providerName,
-                                        color = palette.accentBright,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                    )
-                                    if (entry.durationMs > 0L) {
-                                        val progress = (entry.positionMs.toFloat() / entry.durationMs.toFloat()).coerceIn(0f, 1f)
-                                        Spacer(Modifier.height(6.dp))
-                                        LinearProgressIndicator(
-                                            progress = { progress },
-                                            color = palette.accentBright,
-                                            trackColor = palette.divider,
-                                            modifier = Modifier.fillMaxWidth().height(3.dp),
+                }
+            }
+
+            if (vm.history.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Continue Watching",
+                            color = palette.text,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(vm.history.take(10), key = { it.mediaUrl }) { entry ->
+                                Surface(
+                                    color = palette.card,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .width(190.dp)
+                                        .clickable { vm.resumeHistory(entry) },
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        Text(
+                                            text = entry.title,
+                                            color = palette.text,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
+                                        Text(
+                                            text = entry.providerName,
+                                            color = palette.muted,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                        )
+                                        if (entry.durationMs > 0L) {
+                                            val progress = (entry.positionMs.toFloat() / entry.durationMs.toFloat()).coerceIn(0f, 1f)
+                                            Spacer(Modifier.height(6.dp))
+                                            LinearProgressIndicator(
+                                                progress = { progress },
+                                                color = palette.accentBright,
+                                                trackColor = palette.divider,
+                                                modifier = Modifier.fillMaxWidth().height(3.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -829,73 +840,260 @@ private fun HomeTabScreen(
                     }
                 }
             }
-        }
 
-        if (vm.loading && vm.homeSections.isEmpty()) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(220.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(color = palette.accent)
-                }
-            }
-        } else {
-            items(vm.homeSections, key = { it.title }) { section ->
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
+            if (vm.loading && vm.homeSections.isEmpty()) {
+                item {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .height(220.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = section.title,
-                            color = palette.text,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "${section.items.size} titles",
-                            color = palette.muted,
-                            fontSize = 11.sp,
-                        )
+                        CircularProgressIndicator(color = palette.accent)
                     }
+                }
+            } else {
+                items(vm.homeSections, key = { it.title }) { section ->
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = section.title,
+                                color = palette.text,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${section.items.size} titles",
+                                color = palette.muted,
+                                fontSize = 11.sp,
+                            )
+                        }
 
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(section.items, key = { it.id + it.url }) { item ->
-                            MediaPosterCard(
-                                item = item,
-                                modifier = Modifier.width(126.dp),
-                                onClick = { vm.openDetails(item, vm.activeProvider) },
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(section.items, key = { it.id + it.url }) { item ->
+                                MediaPosterCard(
+                                    item = item,
+                                    modifier = Modifier.width(126.dp),
+                                    onClick = { vm.openDetails(item, vm.activeProvider) },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (vm.homeSections.isNotEmpty()) {
+                    item {
+                        OutlinedButton(
+                            onClick = { vm.loadHome(vm.currentPage + 1, forceRefresh = true) },
+                            enabled = !vm.loading,
+                            border = BorderStroke(1.dp, palette.divider),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                        ) {
+                            Text(
+                                text = if (vm.loading) "Loading more..." else "Load Page ${vm.currentPage + 1}",
+                                color = palette.text,
                             )
                         }
                     }
                 }
             }
+        }
 
-            if (vm.homeSections.isNotEmpty()) {
-                item {
-                    OutlinedButton(
-                        onClick = { vm.loadHome(vm.currentPage + 1, forceRefresh = true) },
-                        enabled = !vm.loading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+        // Bottom-right floating Plugin picker pill
+        Surface(
+            onClick = { showPluginSheet = true },
+            color = if (palette.isDark) Color(0xFF1A1A1A).copy(alpha = 0.94f) else Color(0xFFEBEBEB).copy(alpha = 0.96f),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, palette.divider),
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 16.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    Icons.Default.Menu,
+                    contentDescription = "Choose Plugin",
+                    tint = palette.text,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = vm.activeProvider?.name ?: "Plugins",
+                    color = palette.text,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        // Bottom Plugins Picker Sheet Overlay
+        AnimatedVisibility(
+            visible = showPluginSheet,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .clickable { showPluginSheet = false },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showPluginSheet,
+            enter = slideInVertically(initialOffsetY = { it }),
+            exit = slideOutVertically(targetOffsetY = { it }),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Surface(
+                color = palette.card,
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                border = BorderStroke(1.dp, palette.divider),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (vm.loading) "Loading more..." else "Load Page ${vm.currentPage + 1}",
-                            color = palette.accentBright,
+                            text = "Plugins",
+                            color = palette.text,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
                         )
+                        IconButton(onClick = { showPluginSheet = false }) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.text)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                showPluginSheet = false
+                                onOpenPlayUrl()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = accentContentColor(palette),
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Play URL / Magnet", fontSize = 12.sp, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                showPluginSheet = false
+                                vm.loadHome(page = 1, forceRefresh = true)
+                            },
+                            border = BorderStroke(1.dp, palette.divider),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = palette.text, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Refresh", color = palette.text, fontSize = 12.sp)
+                        }
+                    }
+
+                    HorizontalDivider(color = palette.divider)
+
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth().height(260.dp),
+                    ) {
+                        item {
+                            Surface(
+                                color = palette.elevated.copy(alpha = 0.5f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        showPluginSheet = false
+                                        vm.selectTab(MainTab.EXTENSIONS)
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("Manage Extensions / Add Repo", color = palette.muted, fontSize = 13.sp)
+                                    Icon(Icons.Default.Extension, contentDescription = null, tint = palette.muted, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+
+                        itemsIndexed(vm.providers) { idx, prov ->
+                            val selected = idx == vm.activeProviderIndex
+                            Surface(
+                                color = if (selected) palette.accent else palette.elevated,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        vm.selectProvider(idx)
+                                        showPluginSheet = false
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = prov.name,
+                                        color = if (selected) accentContentColor(palette) else palette.text,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (selected) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = accentContentColor(palette),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -910,6 +1108,7 @@ private fun SettingsTabScreen(
     onRunSafetyScan: () -> Unit,
     onOpenPlayUrl: () -> Unit,
 ) {
+    val context = LocalContext.current
     val palette = LocalSpidyPalette.current
     val s = vm.appSettings
     var inlineStreamUrl by remember { mutableStateOf("") }
@@ -951,7 +1150,7 @@ private fun SettingsTabScreen(
             }
         }
 
-        // 1. Network Stream Player (VLC / KMPlayer)
+        // 1. Network Stream / Magnet / Torrent Launcher
         item {
             Surface(color = palette.card, shape = RoundedCornerShape(14.dp)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -960,7 +1159,7 @@ private fun SettingsTabScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Network Stream Launcher", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("Network & Torrent Launcher", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         TextButton(onClick = onOpenPlayUrl) {
                             Text("Full Dialog", color = palette.accentBright, fontSize = 12.sp)
                         }
@@ -968,7 +1167,7 @@ private fun SettingsTabScreen(
                     OutlinedTextField(
                         value = inlineStreamUrl,
                         onValueChange = { inlineStreamUrl = it },
-                        placeholder = { Text("https://.../stream.m3u8 or .mp4", fontSize = 12.sp) },
+                        placeholder = { Text("https://.../.m3u8, .mp4, or magnet:?xt=...", fontSize = 12.sp) },
                         singleLine = true,
                         colors = themedTextFieldColors(palette),
                         modifier = Modifier.fillMaxWidth(),
@@ -977,15 +1176,15 @@ private fun SettingsTabScreen(
                         onClick = {
                             val u = inlineStreamUrl
                             inlineStreamUrl = ""
-                            vm.playDirectUrl(u)
+                            launchStreamOrTorrent(context, vm, u)
                         },
                         enabled = inlineStreamUrl.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = accentContentColor(palette)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Play Direct Network Stream")
+                        Text(if (isMagnetOrTorrent(inlineStreamUrl)) "Open Magnet / Torrent" else "Play Direct Network Stream")
                     }
                 }
             }
@@ -1135,7 +1334,7 @@ private fun SettingsTabScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
                             onClick = onRunSafetyScan,
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = accentContentColor(palette)),
                             modifier = Modifier.weight(1f),
                         ) {
                             Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1225,8 +1424,10 @@ private fun SettingsSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
+                checkedThumbColor = accentContentColor(palette),
                 checkedTrackColor = palette.accent,
+                uncheckedThumbColor = palette.muted,
+                uncheckedTrackColor = palette.elevated,
             ),
         )
     }
@@ -1300,7 +1501,7 @@ private fun SearchTabScreen(vm: SpidyViewModel) {
                     Text("No active extensions to search.", color = palette.text, fontWeight = FontWeight.SemiBold)
                     Button(
                         onClick = { vm.selectTab(MainTab.EXTENSIONS) },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = accentContentColor(palette)),
                     ) {
                         Text("Install Extensions")
                     }
@@ -1499,11 +1700,11 @@ private fun ExtensionsTabScreen(vm: SpidyViewModel) {
                             repoInput = ""
                         },
                         enabled = !vm.addingRepo && repoInput.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = accentContentColor(palette)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (vm.addingRepo) {
-                            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(color = accentContentColor(palette), modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
                             Text("Fetching Repository...")
                         } else {
@@ -1684,10 +1885,10 @@ private fun ExtensionsTabScreen(vm: SpidyViewModel) {
                                 Button(
                                     onClick = { vm.installAndEnablePlugin(plug, repo.url) },
                                     enabled = vm.installingPluginId == null,
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = Color.White),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = accentContentColor(palette)),
                                 ) {
                                     if (isInstalling) {
-                                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        CircularProgressIndicator(color = accentContentColor(palette), modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                     } else {
                                         Text("Install", fontSize = 12.sp)
                                     }
@@ -1749,7 +1950,6 @@ private fun MediaPosterCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MediaDetailsScreen(
     details: MediaDetails,
@@ -1770,169 +1970,302 @@ private fun MediaDetailsScreen(
     var selectedSeason by remember(details.url) {
         mutableIntStateOf(seasons.firstOrNull() ?: 1)
     }
+    var showServersList by remember(details.url) { mutableStateOf(false) }
     val visibleEpisodes = remember(details.episodes, selectedSeason, seasons) {
         if (seasons.size <= 1) details.episodes
         else details.episodes.filter { it.season == selectedSeason }
     }
 
-    Scaffold(
-        containerColor = palette.bg,
-        topBar = {
-            TopAppBar(
-                title = { Text(details.title, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = palette.text)
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onToggleWatchlist) {
-                        Icon(
-                            imageVector = if (inWatchlist) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                            contentDescription = "Watchlist",
-                            tint = if (inWatchlist) palette.accentBright else palette.text,
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.card),
-            )
-        },
-    ) { padding ->
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.bg),
+    ) {
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Full-bleed hero backdrop with floating top bar
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    NetworkPoster(
-                        url = details.posterUrl,
-                        modifier = Modifier
-                            .width(114.dp)
-                            .aspectRatio(2f / 3f)
-                            .clip(RoundedCornerShape(10.dp)),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(details.title, color = palette.text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        val info = listOfNotNull(
-                            details.year?.toString(),
-                            details.rating?.let { "★ ${String.format(java.util.Locale.US, "%.1f", it)}" },
-                            details.kind.uppercase(),
-                        ).joinToString(" · ")
-                        if (info.isNotEmpty()) {
-                            Text(info, color = palette.accentBright, fontSize = 12.sp)
-                        }
-                        if (details.genres.isNotEmpty()) {
-                            Text(details.genres.take(4).joinToString(" · "), color = palette.muted, fontSize = 11.sp)
-                        }
-                        if (details.providerName.isNotBlank()) {
-                            Text("Source: ${details.providerName}", color = palette.muted, fontSize = 11.sp)
-                        }
-                    }
-                }
-            }
-
-            if (details.synopsis.isNotBlank()) {
-                item {
-                    Text(details.synopsis, color = palette.muted, fontSize = 13.sp, lineHeight = 19.sp)
-                }
-            }
-
-            if (errorMessage != null) {
-                item {
-                    Text(errorMessage, color = palette.danger, fontSize = 12.sp)
-                }
-            }
-
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(290.dp),
                 ) {
-                    Text(
-                        "Choose Server (${links.size})",
-                        color = palette.text,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
+                    NetworkPoster(
+                        url = details.backdropUrl ?: details.posterUrl,
+                        modifier = Modifier.fillMaxSize(),
                     )
-                    if (details.dataUrl != null || details.episodes.isNotEmpty()) {
-                        TextButton(onClick = onRetryLinks) {
-                            Text("Refresh Servers", color = palette.accentBright, fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-
-            if (loading && links.isEmpty()) {
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(color = palette.accent, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                        Text("Extracting available servers...", color = palette.muted, fontSize = 12.sp)
-                    }
-                }
-            } else if (links.isEmpty()) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val hint = if (details.episodes.isNotEmpty()) {
-                            "Tap an episode below to load servers or retry extraction."
-                        } else {
-                            "No server links loaded yet."
-                        }
-                        Text(hint, color = palette.muted, fontSize = 12.sp)
-                        if (details.dataUrl != null || details.episodes.isNotEmpty()) {
-                            OutlinedButton(onClick = onRetryLinks) {
-                                Text("Extract Servers Now", color = palette.accentBright, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
-            } else {
-                itemsIndexed(links) { idx, link ->
-                    val serverTitle = link.source.ifBlank { link.name }.ifBlank { "Server ${idx + 1}" }
-                    val host = runCatching { Uri.parse(link.url).host ?: "" }.getOrDefault("")
-                    Surface(
-                        color = palette.card,
-                        shape = RoundedCornerShape(12.dp),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.65f),
+                                        Color.Transparent,
+                                        palette.bg.copy(alpha = 0.85f),
+                                        palette.bg,
+                                    )
+                                )
+                            ),
+                    )
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onPlay(link) },
+                            .padding(horizontal = 8.dp, vertical = 28.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                Text(
-                                    text = serverTitle,
-                                    color = palette.text,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = listOfNotNull(
-                                        link.quality.takeIf { it.isNotBlank() },
-                                        link.type.uppercase(),
-                                        host.takeIf { it.isNotBlank() },
-                                    ).joinToString(" · "),
-                                    color = palette.accentBright,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = Color.White,
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { showServersList = !showServersList }) {
+                                Icon(
+                                    Icons.Default.Dns,
+                                    contentDescription = "Servers",
+                                    tint = Color.White,
                                 )
                             }
-                            Surface(color = palette.accent, shape = CircleShape) {
+                            IconButton(onClick = onToggleWatchlist) {
                                 Icon(
-                                    Icons.Default.PlayArrow,
-                                    contentDescription = "Play on $serverTitle",
+                                    imageVector = if (inWatchlist) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                    contentDescription = "Watchlist",
                                     tint = Color.White,
-                                    modifier = Modifier.padding(8.dp).size(18.dp),
                                 )
+                            }
+                            IconButton(onClick = onRetryLinks) {
+                                Icon(
+                                    Icons.Default.Refresh,
+                                    contentDescription = "Refresh Servers",
+                                    tint = Color.White,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Metadata row + title + synopsis
+            item {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (details.providerName.isNotBlank()) {
+                            Surface(
+                                color = palette.card,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, palette.divider),
+                            ) {
+                                Text(
+                                    text = details.providerName,
+                                    color = palette.text,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                        val meta = listOfNotNull(
+                            details.kind.replaceFirstChar { it.uppercase() }.takeIf { it.isNotBlank() },
+                            details.year?.toString(),
+                            details.rating?.let { String.format(java.util.Locale.US, "%.1f/10", it) },
+                        ).joinToString("  ")
+                        if (meta.isNotEmpty()) {
+                            Text(meta, color = palette.muted, fontSize = 12.sp)
+                        }
+                    }
+
+                    Text(
+                        text = details.title,
+                        color = palette.text,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    if (details.synopsis.isNotBlank()) {
+                        Text(
+                            text = details.synopsis,
+                            color = palette.muted,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    if (details.genres.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(details.genres.take(6)) { g ->
+                                Surface(
+                                    color = palette.card,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, palette.divider),
+                                ) {
+                                    Text(
+                                        text = g,
+                                        color = palette.text,
+                                        fontSize = 11.sp,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Primary full-width Play + secondary Servers buttons (Image 2 style)
+            item {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            when {
+                                links.isNotEmpty() -> onPlay(links.first())
+                                visibleEpisodes.isNotEmpty() -> onSelectEpisode(visibleEpisodes.first().url)
+                                else -> onRetryLinks()
+                            }
+                        },
+                        enabled = !loading || links.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.accent,
+                            contentColor = accentContentColor(palette),
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        if (loading && links.isEmpty()) {
+                            CircularProgressIndicator(
+                                color = accentContentColor(palette),
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Finding Links...", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        } else {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Play", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                    }
+
+                    Button(
+                        onClick = { showServersList = !showServersList },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.elevated,
+                            contentColor = palette.text,
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                    ) {
+                        Icon(Icons.Default.Dns, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (links.isEmpty()) "Servers" else "Servers (${links.size})",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                        )
+                    }
+
+                    if (errorMessage != null) {
+                        Text(errorMessage, color = palette.muted, fontSize = 12.sp)
+                    }
+                }
+            }
+
+            // Expandable server chooser list
+            if (showServersList) {
+                if (links.isEmpty()) {
+                    item {
+                        Surface(
+                            color = palette.card,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, palette.divider),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = if (loading) "Extracting available servers..." else "No Links Found",
+                                    color = palette.muted,
+                                    fontSize = 12.sp,
+                                )
+                                if (!loading) {
+                                    OutlinedButton(
+                                        onClick = onRetryLinks,
+                                        border = BorderStroke(1.dp, palette.divider),
+                                    ) {
+                                        Text("Retry Servers", color = palette.text, fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    itemsIndexed(links) { idx, link ->
+                        val serverTitle = link.source.ifBlank { link.name }.ifBlank { "Server ${idx + 1}" }
+                        val host = runCatching { Uri.parse(link.url).host ?: "" }.getOrDefault("")
+                        Surface(
+                            color = palette.card,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, palette.divider),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .clickable { onPlay(link) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Text(
+                                        text = serverTitle,
+                                        color = palette.text,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = listOfNotNull(
+                                            link.quality.takeIf { it.isNotBlank() },
+                                            link.type.uppercase(),
+                                            host.takeIf { it.isNotBlank() },
+                                        ).joinToString(" · "),
+                                        color = palette.muted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Surface(color = palette.accent, shape = CircleShape) {
+                                    Icon(
+                                        Icons.Default.PlayArrow,
+                                        contentDescription = "Play on $serverTitle",
+                                        tint = accentContentColor(palette),
+                                        modifier = Modifier.padding(7.dp).size(16.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1941,20 +2274,27 @@ private fun MediaDetailsScreen(
 
             if (details.episodes.isNotEmpty()) {
                 item {
-                    Spacer(Modifier.height(4.dp))
-                    Text("Episodes (${details.episodes.size})", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    if (seasons.size > 1) {
-                        LazyRow(
-                            contentPadding = PaddingValues(top = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(seasons) { seasonNum ->
-                                FilterChip(
-                                    selected = selectedSeason == seasonNum,
-                                    onClick = { selectedSeason = seasonNum },
-                                    label = { Text("Season $seasonNum") },
-                                    colors = chipColors(palette),
-                                )
+                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Episodes (${details.episodes.size})",
+                            color = palette.text,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                        )
+                        if (seasons.size > 1) {
+                            LazyRow(
+                                contentPadding = PaddingValues(top = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(seasons) { seasonNum ->
+                                    FilterChip(
+                                        selected = selectedSeason == seasonNum,
+                                        onClick = { selectedSeason = seasonNum },
+                                        label = { Text("Season $seasonNum") },
+                                        colors = chipColors(palette),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1964,8 +2304,10 @@ private fun MediaDetailsScreen(
                     Surface(
                         color = palette.card,
                         shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, palette.divider),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
                             .clickable { onSelectEpisode(ep.url) },
                     ) {
                         Row(
@@ -1990,10 +2332,32 @@ private fun MediaDetailsScreen(
                                     )
                                 }
                             }
-                            Icon(Icons.Default.PlayArrow, contentDescription = "Play Episode", tint = palette.accentBright)
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Play Episode", tint = palette.text)
                         }
                     }
                 }
+            }
+        }
+
+        // Bottom-right floating Bookmark button (Image 2 style)
+        Surface(
+            onClick = onToggleWatchlist,
+            color = palette.elevated,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, palette.divider),
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 18.dp)
+                .size(52.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (inWatchlist) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                    contentDescription = "Watchlist",
+                    tint = palette.text,
+                    modifier = Modifier.size(22.dp),
+                )
             }
         }
     }
@@ -2078,6 +2442,7 @@ private fun ExoPlayerScreen(
 
     var gestureFeedback by remember { mutableStateOf<String?>(null) }
     var currentBrightness by remember { mutableFloatStateOf(0.7f) }
+    var isMuted by remember { mutableStateOf(false) }
 
     val exoPlayer = remember(currentLink.url, appSettings.decoderMode, appSettings.autoFrameRate, appSettings.backgroundPlay) {
         val mergedHeaders = buildMap {
@@ -2163,6 +2528,10 @@ private fun ExoPlayerScreen(
                 enh.enabled = audioBoostPercent > 100
             }
         }
+    }
+
+    LaunchedEffect(exoPlayer, isMuted) {
+        exoPlayer.volume = if (isMuted) 0f else 1f
     }
 
     DisposableEffect(exoPlayer) {
@@ -2456,7 +2825,7 @@ private fun ExoPlayerScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Stats for Nerds / Codec HUD (Just Player / MPV style)
+        // Stats for Nerds / Codec HUD
         if (showStatsHud) {
             val vFmt = exoPlayer.videoFormat
             val aFmt = exoPlayer.audioFormat
@@ -2466,17 +2835,18 @@ private fun ExoPlayerScreen(
             val aCodec = aFmt?.sampleMimeType?.substringAfter("/") ?: "audio"
             val chText = if (aFmt != null && aFmt.channelCount > 0) "${aFmt.channelCount}ch" else ""
             Surface(
-                color = Color.Black.copy(alpha = 0.78f),
-                shape = RoundedCornerShape(12.dp),
+                color = Color.Black.copy(alpha = 0.82f),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(top = 74.dp, start = 14.dp),
+                    .padding(top = 68.dp, start = 14.dp),
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Stream Stats · ${currentLink.type.uppercase()}", color = Color(0xFF22C55E), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Text("Stream Stats · ${currentLink.type.uppercase()}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     Text("Video: $resText · $fpsText · $vCodec", color = Color.White, fontSize = 10.sp)
                     Text("Audio: $aCodec $chText · Boost $audioBoostPercent% · Tracks ${audioTracks.size.coerceAtLeast(1)}", color = Color.White, fontSize = 10.sp)
-                    Text("Decoder: ${appSettings.decoderMode.uppercase()} · Speed ${playbackSpeed}x · Fit $resizeLabel", color = Color(0xFFD1D5DB), fontSize = 10.sp)
+                    Text("Decoder: ${appSettings.decoderMode.uppercase()} · Speed ${playbackSpeed}x · Fit $resizeLabel", color = Color(0xFFA3A3A3), fontSize = 10.sp)
                 }
             }
         }
@@ -2484,7 +2854,7 @@ private fun ExoPlayerScreen(
         // Buffering Indicator
         if (isBuffering && playerError == null) {
             CircularProgressIndicator(
-                color = Color(0xFF22C55E),
+                color = Color.White,
                 modifier = Modifier.align(Alignment.Center),
             )
         }
@@ -2492,11 +2862,12 @@ private fun ExoPlayerScreen(
         // Transient Seek / Brightness / Volume Feedback Pill
         if (gestureFeedback != null) {
             Surface(
-                color = Color.Black.copy(alpha = 0.78f),
+                color = Color.Black.copy(alpha = 0.82f),
                 shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 84.dp),
+                    .padding(top = 74.dp),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -2505,9 +2876,9 @@ private fun ExoPlayerScreen(
                 ) {
                     when {
                         gestureFeedback?.startsWith("Brightness") == true ->
-                            Icon(Icons.Default.Brightness6, contentDescription = null, tint = Color(0xFF22C55E), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Brightness6, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         gestureFeedback?.startsWith("Volume") == true ->
-                            Icon(Icons.Default.VolumeUp, contentDescription = null, tint = Color(0xFF22C55E), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.VolumeUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                     Text(
                         text = gestureFeedback ?: "",
@@ -2522,8 +2893,9 @@ private fun ExoPlayerScreen(
         // Playback Error Modal
         if (playerError != null) {
             Surface(
-                color = Color.Black.copy(alpha = 0.88f),
+                color = Color(0xFF111111).copy(alpha = 0.94f),
                 shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(24.dp),
@@ -2533,20 +2905,23 @@ private fun ExoPlayerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(playerError ?: "", color = Color(0xFFF87171), fontSize = 13.sp)
+                    Text(playerError ?: "", color = Color.White, fontSize = 13.sp, textAlign = TextAlign.Center)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (allLinks.size > 1) {
-                            OutlinedButton(onClick = { showServerDialog = true }) {
-                                Icon(Icons.Default.Dns, contentDescription = null, tint = Color(0xFF22C55E), modifier = Modifier.size(16.dp))
+                            OutlinedButton(
+                                onClick = { showServerDialog = true },
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                            ) {
+                                Icon(Icons.Default.Dns, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Switch Server", color = Color(0xFF22C55E))
+                                Text("Switch Server", color = Color.White)
                             }
                         }
                         Button(
                             onClick = { onOpenExternal(currentLink.url) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A)),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
                         ) {
-                            Text("Open External")
+                            Text("Open MX")
                         }
                     }
                 }
@@ -2555,7 +2930,7 @@ private fun ExoPlayerScreen(
 
         // Locked Mode Floating Unlock Pill (Kids Lock)
         AnimatedVisibility(
-            visible = locked && hudVisible,
+            visible = locked && hudVisible && playerError == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -2567,18 +2942,19 @@ private fun ExoPlayerScreen(
                     locked = false
                     hudInteractionTick++
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color.Black.copy(alpha = 0.82f)),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1C1C1C).copy(alpha = 0.9f), contentColor = Color.White),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
                 shape = RoundedCornerShape(24.dp),
             ) {
-                Icon(Icons.Default.LockOpen, contentDescription = null, tint = Color(0xFF22C55E), modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.LockOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Unlock Controls", color = Color.White, fontSize = 13.sp)
             }
         }
 
-        // Full Unlocked Pro Cinema HUD
+        // Minimal Monochrome Player HUD (Image 1 layout)
         AnimatedVisibility(
-            visible = !locked && (hudVisible || !isPlaying),
+            visible = !locked && playerError == null && (hudVisible || !isPlaying),
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
@@ -2589,283 +2965,294 @@ private fun ExoPlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
-                            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.82f), Color.Transparent))
+                            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.80f), Color.Transparent))
                         )
-                        .padding(horizontal = 10.dp, vertical = 22.dp)
+                        .padding(horizontal = 8.dp, vertical = 14.dp)
                         .align(Alignment.TopCenter),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        IconButton(onClick = onClose) {
-                            Icon(Icons.Default.Close, contentDescription = "Close Player", tint = Color.White)
-                        }
-                        Column(modifier = Modifier.padding(end = 8.dp)) {
-                            Text(
-                                title,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val activeSrv = currentLink.source.ifBlank { currentLink.name }
-                            val sleepTag = if (sleepRemainingSec > 0) " · Sleep ${formatAndroidClock(sleepRemainingSec * 1000L)}" else ""
-                            Text(
-                                "$activeSrv · ${currentLink.quality} · ${currentLink.type.uppercase()}$sleepTag",
-                                color = Color(0xFF22C55E),
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (allLinks.isNotEmpty()) {
-                            TextButton(
-                                onClick = {
-                                    hudInteractionTick++
-                                    showServerDialog = true
-                                }
-                            ) {
-                                Icon(Icons.Default.Dns, contentDescription = "Servers", tint = Color(0xFF22C55E), modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Servers (${allLinks.size})", color = Color.White, fontSize = 12.sp)
-                            }
+                    IconButton(
+                        onClick = {
+                            hudInteractionTick++
+                            showServerDialog = true
                         }
-                        IconButton(
-                            onClick = {
-                                showStatsHud = !showStatsHud
-                                hudInteractionTick++
-                            }
-                        ) {
-                            Icon(
-                                Icons.Default.Info,
-                                contentDescription = "Stream Stats",
-                                tint = if (showStatsHud) Color(0xFF22C55E) else Color.White,
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                locked = true
-                                hudVisible = true
-                            }
-                        ) {
-                            Icon(Icons.Default.Lock, contentDescription = "Lock Controls", tint = Color.White)
-                        }
-                        IconButton(
-                            onClick = {
-                                isLandscape = !isLandscape
-                                activity?.requestedOrientation = if (isLandscape) {
-                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                } else {
-                                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                                }
-                                hudInteractionTick++
-                            }
-                        ) {
-                            Icon(
-                                imageVector = if (isLandscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                contentDescription = "Orientation",
-                                tint = Color.White,
-                            )
-                        }
-                    }
-                }
-
-                // Center Transport Buttons
-                if (playerError == null && !isBuffering) {
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(26.dp),
-                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.62f),
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clickable { seekByDelta(-appSettings.seekIncrementSec) },
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Replay10, contentDescription = "Rewind", tint = Color.White, modifier = Modifier.size(28.dp))
-                            }
+                        Icon(Icons.Default.Dns, contentDescription = "Servers", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    Text(
+                        text = if (sleepRemainingSec > 0) "$title · ${formatAndroidClock(sleepRemainingSec * 1000L)}" else title,
+                        color = Color.White.copy(alpha = 0.92f),
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    )
+                    IconButton(
+                        onClick = {
+                            hudInteractionTick++
+                            onOpenExternal(currentLink.url)
                         }
-
-                        Surface(
-                            color = Color(0xFF16A34A),
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .size(66.dp)
-                                .clickable {
-                                    hudInteractionTick++
-                                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                                },
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (isPlaying) "Pause" else "Play",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(34.dp),
-                                )
-                            }
+                    ) {
+                        Icon(Icons.Default.OpenInNew, contentDescription = "Open in MX Player", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            isMuted = !isMuted
+                            hudInteractionTick++
                         }
-
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.62f),
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clickable { seekByDelta(appSettings.seekIncrementSec) },
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Forward10, contentDescription = "Forward", tint = Color.White, modifier = Modifier.size(28.dp))
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                            contentDescription = if (isMuted) "Unmute" else "Mute",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            isLandscape = !isLandscape
+                            activity?.requestedOrientation = if (isLandscape) {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                             }
+                            hudInteractionTick++
                         }
+                    ) {
+                        Icon(
+                            imageVector = if (isLandscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                            contentDescription = "Rotate",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
 
-                // Bottom Controls Bar
+                // Bottom Overlay: right tool strip + crisp white seekbar + centered translucent dock
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
                         .background(
-                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.90f)))
+                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f)))
                         )
-                        .padding(horizontal = 14.dp, vertical = 16.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    // Right-aligned minimal tool icons
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = {
+                                hudInteractionTick++
+                                showAudioDialog = true
+                            },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(Icons.Default.Audiotrack, contentDescription = "Audio Tracks", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                hudInteractionTick++
+                                showSubtitleDialog = true
+                            },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(Icons.Default.Subtitles, contentDescription = "Subtitles", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            IconButton(
+                                onClick = {
+                                    hudInteractionTick++
+                                    runCatching {
+                                        activity?.enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+                                    }
+                                },
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Icon(Icons.Default.PictureInPictureAlt, contentDescription = "PiP", tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                hudInteractionTick++
+                                showSpeedDialog = true
+                            },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(Icons.Default.Speed, contentDescription = "Speed", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                hudInteractionTick++
+                                showSleepDialog = true
+                            },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(Icons.Default.Timer, contentDescription = "Sleep Timer", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                showStatsHud = !showStatsHud
+                                hudInteractionTick++
+                            },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Info,
+                                contentDescription = "Stream Stats",
+                                tint = if (showStatsHud) Color.White else Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+
+                    // Full-width crisp white seek slider
                     val displayedPos = if (isScrubbing) scrubPositionMs else positionMs
                     val maxSlider = durationMs.coerceAtLeast(1L).toFloat()
 
+                    Slider(
+                        value = displayedPos.toFloat().coerceIn(0f, maxSlider),
+                        onValueChange = { v ->
+                            isScrubbing = true
+                            scrubPositionMs = v.toLong()
+                            hudInteractionTick++
+                        },
+                        onValueChangeFinished = {
+                            exoPlayer.seekTo(scrubPositionMs)
+                            positionMs = scrubPositionMs
+                            isScrubbing = false
+                            hudInteractionTick++
+                        },
+                        valueRange = 0f..maxSlider,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(26.dp),
+                    )
+
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(formatAndroidClock(displayedPos), color = Color.White, fontSize = 11.sp)
-                        Slider(
-                            value = displayedPos.toFloat().coerceIn(0f, maxSlider),
-                            onValueChange = { v ->
-                                isScrubbing = true
-                                scrubPositionMs = v.toLong()
-                                hudInteractionTick++
-                            },
-                            onValueChangeFinished = {
-                                exoPlayer.seekTo(scrubPositionMs)
-                                positionMs = scrubPositionMs
-                                isScrubbing = false
-                                hudInteractionTick++
-                            },
-                            valueRange = 0f..maxSlider,
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color(0xFF22C55E),
-                                activeTrackColor = Color(0xFF22C55E),
-                                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
-                            ),
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(formatAndroidClock(durationMs), color = Color(0xFF9CA3AF), fontSize = 11.sp)
+                        Text(formatAndroidClock(durationMs), color = Color.White, fontSize = 11.sp)
                     }
 
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Spacer(Modifier.height(6.dp))
+
+                    // Centered translucent rounded dock pill matching Image 1
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        item {
-                            PlayerHudChip(
-                                icon = Icons.Default.Audiotrack,
-                                label = if (audioBoostPercent > 100) "Audio $audioBoostPercent%" else "Audio",
-                                highlight = audioBoostPercent > 100,
-                                onClick = {
-                                    hudInteractionTick++
-                                    showAudioDialog = true
-                                },
-                            )
-                        }
-                        item {
-                            PlayerHudChip(
-                                icon = Icons.Default.Speed,
-                                label = "${playbackSpeed}x",
-                                onClick = {
-                                    hudInteractionTick++
-                                    showSpeedDialog = true
-                                },
-                            )
-                        }
-                        item {
-                            PlayerHudChip(
-                                icon = Icons.Default.Dns,
-                                label = "Servers",
-                                onClick = {
-                                    hudInteractionTick++
-                                    showServerDialog = true
-                                },
-                            )
-                        }
-                        item {
-                            PlayerHudChip(
-                                icon = Icons.Default.Subtitles,
-                                label = "CC",
-                                onClick = {
-                                    hudInteractionTick++
-                                    showSubtitleDialog = true
-                                },
-                            )
-                        }
-                        item {
-                            PlayerHudChip(
-                                icon = Icons.Default.Timer,
-                                label = if (sleepRemainingSec > 0) "${(sleepRemainingSec + 59) / 60}m" else "Timer",
-                                highlight = sleepRemainingSec > 0,
-                                onClick = {
-                                    hudInteractionTick++
-                                    showSleepDialog = true
-                                },
-                            )
-                        }
-                        item {
-                            PlayerHudChip(
-                                icon = Icons.Default.AspectRatio,
-                                label = resizeLabel,
-                                onClick = {
-                                    hudInteractionTick++
-                                    resizeModeIndex = (resizeModeIndex + 1) % 3
-                                },
-                            )
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            item {
-                                PlayerHudChip(
-                                    icon = Icons.Default.PictureInPictureAlt,
-                                    label = "PiP",
+                        Surface(
+                            color = Color(0xFF1C1C1C).copy(alpha = 0.88f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        locked = true
+                                        hudVisible = true
+                                    },
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    Icon(Icons.Default.LockOpen, contentDescription = "Lock Controls", tint = Color.White, modifier = Modifier.size(20.dp))
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(22.dp)
+                                        .background(Color.White.copy(alpha = 0.18f)),
+                                )
+
+                                IconButton(
+                                    onClick = { seekByDelta(-appSettings.seekIncrementSec) },
+                                    modifier = Modifier.size(42.dp),
+                                ) {
+                                    Icon(Icons.Default.Replay10, contentDescription = "Rewind 10s", tint = Color.White, modifier = Modifier.size(22.dp))
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        exoPlayer.seekTo(0L)
+                                        positionMs = 0L
+                                        hudInteractionTick++
+                                    },
+                                    modifier = Modifier.size(38.dp),
+                                ) {
+                                    Icon(Icons.Default.SkipPrevious, contentDescription = "Restart", tint = Color.White, modifier = Modifier.size(21.dp))
+                                }
+
+                                IconButton(
                                     onClick = {
                                         hudInteractionTick++
-                                        runCatching {
-                                            activity?.enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+                                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                    },
+                                    modifier = Modifier.size(46.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                        contentDescription = if (isPlaying) "Pause" else "Play",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(30.dp),
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        if (hasNextEpisode) {
+                                            onNextEpisode()
+                                        } else {
+                                            seekByDelta(appSettings.seekIncrementSec)
                                         }
                                     },
+                                    modifier = Modifier.size(38.dp),
+                                ) {
+                                    Icon(Icons.Default.SkipNext, contentDescription = if (hasNextEpisode) "Next Episode" else "Skip Forward", tint = Color.White, modifier = Modifier.size(21.dp))
+                                }
+
+                                IconButton(
+                                    onClick = { seekByDelta(appSettings.seekIncrementSec) },
+                                    modifier = Modifier.size(42.dp),
+                                ) {
+                                    Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(22.dp))
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(22.dp)
+                                        .background(Color.White.copy(alpha = 0.18f)),
                                 )
+
+                                IconButton(
+                                    onClick = {
+                                        hudInteractionTick++
+                                        resizeModeIndex = (resizeModeIndex + 1) % 3
+                                    },
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    Icon(Icons.Default.AspectRatio, contentDescription = "Aspect Ratio ($resizeLabel)", tint = Color.White, modifier = Modifier.size(20.dp))
+                                }
                             }
-                        }
-                        if (hasNextEpisode) {
-                            item {
-                                PlayerHudChip(
-                                    icon = Icons.Default.SkipNext,
-                                    label = "Next Ep",
-                                    highlight = true,
-                                    onClick = { onNextEpisode() },
-                                )
-                            }
-                        }
-                        item {
-                            PlayerHudChip(
-                                icon = Icons.Default.OpenInNew,
-                                label = "External",
-                                onClick = { onOpenExternal(currentLink.url) },
-                            )
                         }
                     }
                 }
@@ -2886,8 +3273,8 @@ private fun ExoPlayerScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Volume Boost (Loudness)", color = Color(0xFF9CA3AF), fontSize = 12.sp)
-                        Text("$audioBoostPercent%", color = Color(0xFF22C55E), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("Volume Boost (Loudness)", color = Color(0xFFA3A3A3), fontSize = 12.sp)
+                        Text("$audioBoostPercent%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                     Slider(
                         value = audioBoostPercent.toFloat(),
@@ -2895,16 +3282,16 @@ private fun ExoPlayerScreen(
                         valueRange = 100f..200f,
                         steps = 9,
                         colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFF22C55E),
-                            activeTrackColor = Color(0xFF22C55E),
-                            inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.24f),
                         ),
                     )
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                    Text("Available Audio Streams (${audioTracks.size.coerceAtLeast(1)})", color = Color(0xFF9CA3AF), fontSize = 12.sp)
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                    Text("Available Audio Streams (${audioTracks.size.coerceAtLeast(1)})", color = Color(0xFFA3A3A3), fontSize = 12.sp)
                     if (audioTracks.isEmpty()) {
                         Surface(
-                            color = Color(0xFF16A34A).copy(alpha = 0.22f),
+                            color = Color.White,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -2913,15 +3300,15 @@ private fun ExoPlayerScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Default Audio Track", color = Color(0xFF22C55E), fontSize = 13.sp)
-                                Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF22C55E), modifier = Modifier.size(18.dp))
+                                Text("Default Audio Track", color = Color.Black, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Icon(Icons.Default.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                             }
                         }
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(audioTracks) { opt ->
                                 Surface(
-                                    color = if (opt.selected) Color(0xFF16A34A).copy(alpha = 0.22f) else DarkPalette.elevated,
+                                    color = if (opt.selected) Color.White else DarkPalette.elevated,
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2944,13 +3331,13 @@ private fun ExoPlayerScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(opt.label, color = if (opt.selected) Color(0xFF22C55E) else Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                            Text(opt.label, color = if (opt.selected) Color.Black else Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                             if (opt.meta.isNotBlank()) {
-                                                Text(opt.meta, color = Color(0xFF9CA3AF), fontSize = 11.sp)
+                                                Text(opt.meta, color = if (opt.selected) Color(0xFF404040) else Color(0xFFA3A3A3), fontSize = 11.sp)
                                             }
                                         }
                                         if (opt.selected) {
-                                            Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF22C55E), modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }
@@ -2961,7 +3348,7 @@ private fun ExoPlayerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showAudioDialog = false }) {
-                    Text("Close", color = Color(0xFF9CA3AF))
+                    Text("Close", color = Color(0xFFA3A3A3))
                 }
             },
         )
@@ -2980,7 +3367,7 @@ private fun ExoPlayerScreen(
                         val label = if (mins == 0) "Off (No Timer)" else "Pause after $mins minutes"
                         val active = if (mins == 0) sleepRemainingSec == 0 else sleepRemainingSec > 0 && sleepRemainingSec <= mins * 60 && sleepRemainingSec > (mins - 15) * 60
                         Surface(
-                            color = if (active) Color(0xFF16A34A).copy(alpha = 0.22f) else DarkPalette.elevated,
+                            color = if (active) Color.White else DarkPalette.elevated,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2994,8 +3381,8 @@ private fun ExoPlayerScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(label, color = if (active) Color(0xFF22C55E) else Color.White, fontSize = 13.sp)
-                                if (active) Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF22C55E), modifier = Modifier.size(18.dp))
+                                Text(label, color = if (active) Color.Black else Color.White, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, fontSize = 13.sp)
+                                if (active) Icon(Icons.Default.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -3003,7 +3390,7 @@ private fun ExoPlayerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showSleepDialog = false }) {
-                    Text("Close", color = Color(0xFF9CA3AF))
+                    Text("Close", color = Color(0xFFA3A3A3))
                 }
             },
         )
@@ -3023,7 +3410,7 @@ private fun ExoPlayerScreen(
                         val srvName = candidate.source.ifBlank { candidate.name }.ifBlank { "Server ${idx + 1}" }
                         val host = runCatching { Uri.parse(candidate.url).host ?: "" }.getOrDefault("")
                         Surface(
-                            color = if (active) Color(0xFF16A34A).copy(alpha = 0.22f) else DarkPalette.elevated,
+                            color = if (active) Color.White else DarkPalette.elevated,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -3042,7 +3429,7 @@ private fun ExoPlayerScreen(
                                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                     Text(
                                         srvName,
-                                        color = if (active) Color(0xFF22C55E) else Color.White,
+                                        color = if (active) Color.Black else Color.White,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 13.sp,
                                     )
@@ -3052,12 +3439,12 @@ private fun ExoPlayerScreen(
                                             candidate.type.uppercase(),
                                             host.takeIf { it.isNotBlank() },
                                         ).joinToString(" · "),
-                                        color = Color(0xFF9CA3AF),
+                                        color = if (active) Color(0xFF404040) else Color(0xFFA3A3A3),
                                         fontSize = 11.sp,
                                     )
                                 }
                                 if (active) {
-                                    Icon(Icons.Default.Check, contentDescription = "Active", tint = Color(0xFF22C55E), modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Check, contentDescription = "Active", tint = Color.Black, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -3066,7 +3453,7 @@ private fun ExoPlayerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showServerDialog = false }) {
-                    Text("Close", color = Color(0xFF9CA3AF))
+                    Text("Close", color = Color(0xFFA3A3A3))
                 }
             },
         )
@@ -3084,7 +3471,7 @@ private fun ExoPlayerScreen(
                     items(AppSettings.VALID_SPEEDS) { spd ->
                         val active = playbackSpeed == spd
                         Surface(
-                            color = if (active) Color(0xFF16A34A).copy(alpha = 0.22f) else DarkPalette.elevated,
+                            color = if (active) Color.White else DarkPalette.elevated,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -3100,12 +3487,12 @@ private fun ExoPlayerScreen(
                             ) {
                                 Text(
                                     text = if (spd == 1.0f) "1.0x (Normal)" else "${spd}x",
-                                    color = if (active) Color(0xFF22C55E) else Color.White,
+                                    color = if (active) Color.Black else Color.White,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp,
                                 )
                                 if (active) {
-                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF22C55E), modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -3114,7 +3501,7 @@ private fun ExoPlayerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showSpeedDialog = false }) {
-                    Text("Close", color = Color(0xFF9CA3AF))
+                    Text("Close", color = Color(0xFFA3A3A3))
                 }
             },
         )
@@ -3131,7 +3518,7 @@ private fun ExoPlayerScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val anySelected = textTracks.any { it.selected }
                     Surface(
-                        color = if (!anySelected) Color(0xFF16A34A).copy(alpha = 0.22f) else DarkPalette.elevated,
+                        color = if (!anySelected) Color.White else DarkPalette.elevated,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -3149,21 +3536,21 @@ private fun ExoPlayerScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Off", color = if (!anySelected) Color(0xFF22C55E) else Color.White, fontSize = 13.sp)
-                            if (!anySelected) Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF22C55E), modifier = Modifier.size(18.dp))
+                            Text("Off", color = if (!anySelected) Color.Black else Color.White, fontWeight = if (!anySelected) FontWeight.SemiBold else FontWeight.Normal, fontSize = 13.sp)
+                            if (!anySelected) Icon(Icons.Default.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                         }
                     }
 
                     if (textTracks.isEmpty()) {
                         Text(
                             "No embedded or external subtitle tracks detected for this server.",
-                            color = Color(0xFF9CA3AF),
+                            color = Color(0xFFA3A3A3),
                             fontSize = 12.sp,
                         )
                     } else {
                         textTracks.forEach { opt ->
                             Surface(
-                                color = if (opt.selected) Color(0xFF16A34A).copy(alpha = 0.22f) else DarkPalette.elevated,
+                                color = if (opt.selected) Color.White else DarkPalette.elevated,
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -3185,8 +3572,8 @@ private fun ExoPlayerScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(opt.label, color = if (opt.selected) Color(0xFF22C55E) else Color.White, fontSize = 13.sp)
-                                    if (opt.selected) Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF22C55E), modifier = Modifier.size(18.dp))
+                                    Text(opt.label, color = if (opt.selected) Color.Black else Color.White, fontWeight = if (opt.selected) FontWeight.SemiBold else FontWeight.Normal, fontSize = 13.sp)
+                                    if (opt.selected) Icon(Icons.Default.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -3195,7 +3582,7 @@ private fun ExoPlayerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showSubtitleDialog = false }) {
-                    Text("Close", color = Color(0xFF9CA3AF))
+                    Text("Close", color = Color(0xFFA3A3A3))
                 }
             },
         )
@@ -3210,17 +3597,18 @@ private fun PlayerHudChip(
     onClick: () -> Unit,
 ) {
     Surface(
-        color = if (highlight) Color(0xFF16A34A) else Color.White.copy(alpha = 0.14f),
+        color = if (highlight) Color.White else Color.White.copy(alpha = 0.14f),
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
+        val fg = if (highlight) Color.Black else Color.White
         Row(
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-            Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
+            Text(label, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
         }
     }
 }
